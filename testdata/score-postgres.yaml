@@ -1,0 +1,19 @@
+# Score specification for testing postgres provisioning
+apiVersion: score.dev/v1b1
+
+metadata:
+  name: my-service
+
+containers:
+  app:
+    image: my-service:latest
+    variables:
+      DB_HOST: "${resources.db.host}"
+      DB_PORT: "${resources.db.port}"
+      DB_NAME: "${resources.db.name}"
+      DB_USERNAME: "${resources.db.username}"
+      DB_PASSWORD: "${resources.db.password}"
+
+resources:
+  db:
+    type: postgres
