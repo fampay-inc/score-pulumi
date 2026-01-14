@@ -1,0 +1,8 @@
+# Binary generated locally
+score-pulumi
+
+# Generated directory
+.score-pulumi
+
+# Pulumi files
+Pulumi.*

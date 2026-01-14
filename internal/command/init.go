@@ -1,12 +1,14 @@
 package command
 
 import (
-	_ "embed"
+	"embed"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -49,8 +51,8 @@ resources:
 `
 )
 
-//go:embed provisioners/default/default.aws.provisioners.yaml
-var defaultAWSProvisionersContent string
+//go:embed provisioners
+var provisionersFS embed.FS
 
 var initCmd = &cobra.Command{
 	Use:   "init",
@@ -123,20 +125,40 @@ The project name will be used as the Pulumi project name when the final manifest
 			// Write default provisioners
 			disableDefaultProvisioners, _ := cmd.Flags().GetBool(initCmdNoDefaultProvisionersFlag)
 			if !disableDefaultProvisioners {
-				// TODO(yogesh): Fix this - the default provisioners should come from a git path not local fs
-				defaultProvisionersPath := filepath.Join(sd.Path, "default.aws.provisioners.yaml")
-
-				if _, err := os.Stat(defaultProvisionersPath); err != nil {
-					if !errors.Is(err, os.ErrNotExist) {
-						return fmt.Errorf("failed to check for existing default provisioners: %w", err)
+				err := fs.WalkDir(provisionersFS, "provisioners", func(path string, d fs.DirEntry, err error) error {
+					if err != nil {
+						return err
+					}
+					if d.IsDir() {
+						return nil
+					}
+					if !strings.HasSuffix(path, ".provisioners.yaml") {
+						return nil
 					}
 
-					slog.Info("Writing default AWS provisioners file", "path", defaultProvisionersPath)
-					if err := os.WriteFile(defaultProvisionersPath, []byte(defaultAWSProvisionersContent), 0644); err != nil {
-						return fmt.Errorf("failed to write default provisioners: %w", err)
+					// Read embedded file content
+					content, err := provisionersFS.ReadFile(path)
+					if err != nil {
+						return fmt.Errorf("failed to read embedded provisioner %s: %w", path, err)
 					}
-				} else {
-					slog.Info("Default provisioners file already exists, skipping", "path", defaultProvisionersPath)
+
+					// Write to .score-pulumi/ with just the filename (flattened)
+					filename := filepath.Base(path)
+					destPath := filepath.Join(sd.Path, filename)
+
+					if _, err := os.Stat(destPath); err == nil {
+						slog.Info("Provisioner file already exists, skipping", "path", destPath)
+						return nil
+					}
+
+					slog.Info("Writing provisioner file", "path", destPath)
+					if err := os.WriteFile(destPath, content, 0644); err != nil {
+						return fmt.Errorf("failed to write provisioner %s: %w", destPath, err)
+					}
+					return nil
+				})
+				if err != nil {
+					return fmt.Errorf("failed to write default provisioners: %w", err)
 				}
 			}
 		}
