@@ -1,0 +1,170 @@
+# AWS Cache/Valkey Provisioner for score-pulumi
+# Generates Pulumi YAML resources for ElastiCache Valkey with Secrets Manager credentials
+
+- uri: template://default-provisioners/aws-cache
+  type: cache
+  description: Provisions an AWS ElastiCache Valkey cluster with credentials stored in Secrets Manager.
+
+  # Configuration variables that must be provided via Pulumi config
+  config_schema:
+    - name: vpcId
+      type: string
+    - name: privateSubnetIds
+      type: string
+    - name: appSgId
+      type: string
+    - name: bastionHost
+      type: string
+      optional: true
+    - name: eksCluster
+      type: string
+      optional: true
+
+  # Pulumi resources to generate
+  resources: |
+    # Cache Password
+    {{ .ResourcePrefix }}Password:
+      type: random:RandomPassword
+      properties:
+        length: 16
+        special: false
+
+    # Cache Credentials Secret
+    {{ .ResourcePrefix }}CredsSecret:
+      type: aws:secretsmanager:Secret
+      properties:
+        name: cache/{{ .Environment }}/famapp@{{ .ServiceName }}
+        description: {{ .ServiceName }} Cache creds
+        tags:
+          Name: {{ .ServiceName }}-cache-secret
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Cache Credentials Secret Version
+    {{ .ResourcePrefix }}CredsSecretVersion:
+      type: aws:secretsmanager:SecretVersion
+      properties:
+        secretId: ${{"{"}}"{{ .ResourcePrefix }}CredsSecret.id{{"}"}}
+        secretString:
+          fn::toJSON:
+            username: famapp
+            password: ${{"{"}}"{{ .ResourcePrefix }}Password.result{{"}"}}
+
+    # Cache Credentials Access Policy
+    {{ .ResourcePrefix }}CredsAccessPolicy:
+      type: aws:iam:Policy
+      properties:
+        description: Allow EKS pods to access cache creds from secrets manager
+        policy:
+          fn::toJSON:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListAllSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:ListSecrets
+                Resource: "*"
+              - Sid: ReadSpecificSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:ListSecretVersionIds
+                Resource:
+                  - ${{"{"}}"{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+        tags:
+          Name: {{ .ServiceName }}-cache-creds-access
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Cache Subnet Group
+    {{ .ResourcePrefix }}SubnetGroup:
+      type: aws:elasticache:SubnetGroup
+      properties:
+        name: {{ .ServiceName }}-cache-subnet-group
+        subnetIds:
+          fn::split:
+            - ","
+            - ${privateSubnetIds}
+        tags:
+          Name: {{ .ServiceName }}-cache-subnet-group
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Cache Security Group
+    {{ .ResourcePrefix }}SG:
+      type: aws:ec2:SecurityGroup
+      properties:
+        description: Security group for {{ .ServiceName }} cache
+        vpcId: ${vpcId}
+        ingress:
+          - fromPort: 6379
+            toPort: 6379
+            protocol: tcp
+            securityGroups:
+              - ${appSgId}
+              {{ if .Config.bastionHost }}- ${bastionHost}{{ end }}
+              {{ if .Config.eksCluster }}- ${eksCluster}{{ end }}
+            description: service-access
+        egress:
+          - fromPort: 6379
+            toPort: 6379
+            protocol: tcp
+            cidrBlocks:
+              - 0.0.0.0/0
+        tags:
+          Name: {{ .ServiceName }}-cache-sg
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Cache KMS Key
+    {{ .ResourcePrefix }}KmsKey:
+      type: aws:kms:Key
+      properties:
+        tags:
+          Name: {{ .ServiceName }}-cache-kms-key
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Cache Parameter Group
+    {{ .ResourcePrefix }}ParameterGroup:
+      type: aws:elasticache:ParameterGroup
+      properties:
+        family: valkey8
+        name: {{ .ServiceName }}-{{ .ResourcePrefix }}-paramgroup
+        description: {{ .ServiceName }} valkey parameter group
+        parameters:
+          - name: cluster-enabled
+            value: "yes"
+
+    # ElastiCache Replication Group (Valkey Cluster)
+    {{ .ResourcePrefix }}:
+      type: aws:elasticache:ReplicationGroup
+      properties:
+        replicationGroupId: {{ .ServiceName }}-{{ .ResourcePrefix }}
+        description: {{ .ServiceName }} valkey cluster
+        engine: valkey
+        nodeType: cache.r6g.large
+        port: 6379
+        clusterMode: enabled
+        numNodeGroups: 2
+        replicasPerNodeGroup: 1
+        automaticFailoverEnabled: true
+        multiAzEnabled: false
+        preferredCacheClusterAzs:
+          - ap-south-1b
+          - ap-south-1b
+        securityGroupIds:
+          - ${{"{"}}"{{ .ResourcePrefix }}SG.id{{"}"}}
+        subnetGroupName: ${{"{"}}"{{ .ResourcePrefix }}SubnetGroup.name{{"}"}}
+        parameterGroupName: ${{"{"}}"{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
+        authToken: ${{"{"}}"{{ .ResourcePrefix }}Password.result{{"}"}}
+        transitEncryptionEnabled: true
+        atRestEncryptionEnabled: true
+
+  # Outputs that can be referenced by the workload
+  outputs: |
+    host: ${{"{"}}"{{ .ResourcePrefix }}.configurationEndpointAddress{{"}"}}
+
+  expected_outputs:
+    - host
