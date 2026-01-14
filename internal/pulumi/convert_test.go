@@ -1,6 +1,5 @@
-
 package pulumi
-// TODO(yogesh) : Check this file
+
 import (
 	"testing"
 
@@ -21,7 +20,7 @@ func TestConvert(t *testing.T) {
         dbName: {{ .ServiceName }}
         identifier: {{ .ServiceName }}-{{ .Environment }}
   outputs: |
-    host: test-host
+    host: {{ .ServiceName }}-host
     port: 5432
 `
 	provs, err := loader.LoadProvisioners([]byte(provContent))
@@ -56,6 +55,23 @@ func TestConvert(t *testing.T) {
 	if len(proj.Resources) == 0 {
 		t.Error("expected resources but got none")
 	}
+
+	// Verify outputs are merged
+	if len(proj.Outputs) == 0 {
+		t.Error("expected outputs but got none")
+	}
+
+	if host, ok := proj.Outputs["host"]; !ok {
+		t.Error("expected 'host' output")
+	} else if host != "my-service-host" {
+		t.Errorf("expected host 'my-service-host', got '%v'", host)
+	}
+
+	if port, ok := proj.Outputs["port"]; !ok {
+		t.Error("expected 'port' output")
+	} else if port != 5432 {
+		t.Errorf("expected port 5432, got '%v'", port)
+	}
 }
 
 func TestConvertNoMatchingProvisioner(t *testing.T) {
@@ -73,6 +89,48 @@ func TestConvertNoMatchingProvisioner(t *testing.T) {
 	_, err := Convert(ctx)
 	if err == nil {
 		t.Error("expected error for missing provisioner")
+	}
+}
+
+func TestConvertDuplicateOutputs(t *testing.T) {
+	// Test that duplicate outputs from multiple resources cause an error
+	provContent := `
+- uri: template://test/postgres
+  type: postgres
+  description: Test postgres provisioner
+  outputs: |
+    host: postgres-host
+- uri: template://test/redis
+  type: redis
+  description: Test redis provisioner
+  outputs: |
+    host: redis-host
+`
+	provs, err := loader.LoadProvisioners([]byte(provContent))
+	if err != nil {
+		t.Fatalf("failed to load provisioners: %v", err)
+	}
+
+	ctx := &ConvertContext{
+		ServiceName:  "my-service",
+		Environment:  "uat",
+		Provisioners: provs,
+		Resources: map[string]ResourceSpec{
+			"db": {
+				Type: "postgres",
+			},
+			"cache": {
+				Type: "redis",
+			},
+		},
+	}
+
+	_, err = Convert(ctx)
+	if err == nil {
+		t.Error("expected error for duplicate output name")
+	}
+	if err != nil && err.Error() != "duplicate output name 'host'" {
+		t.Errorf("expected duplicate output error, got: %v", err)
 	}
 }
 
@@ -97,5 +155,9 @@ func TestNewProject(t *testing.T) {
 
 	if proj.Configuration == nil {
 		t.Error("expected configuration map to be initialized")
+	}
+
+	if proj.Outputs == nil {
+		t.Error("expected outputs map to be initialized")
 	}
 }

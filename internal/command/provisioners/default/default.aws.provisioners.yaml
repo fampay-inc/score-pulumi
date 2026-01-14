@@ -71,6 +71,7 @@
     {{ .ResourcePrefix }}SubnetGroup:
       type: aws:rds:SubnetGroup
       properties:
+        name: {{ .ServiceName }}-subnet-group
         subnetIds:
           fn::split:
             - ","
@@ -114,6 +115,7 @@
       type: aws:rds:ParameterGroup
       properties:
         family: postgres16
+        name: {{ .ServiceName }}-{{ .ResourcePrefix }}-paramgroup
         parameters:
           - name: idle_in_transaction_session_timeout
             value: "3600000"
@@ -212,14 +214,47 @@
   # Outputs that can be referenced by the workload
   outputs: |
     host: ${{"{"}}{{ .ResourcePrefix }}.address{{"}"}}
-    port: 5432
-    name: {{ .ServiceName }}
-    username: famapp
-    password: ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
+    dbName: ${{"{"}}{{ .ResourcePrefix }}.dbName{{"}"}}
 
   expected_outputs:
     - host
-    - port
-    - name
-    - username
-    - password
+    - dbName
+
+# AWS App Security Group Provisioner
+- uri: template://default-provisioners/aws-security-group
+  type: securityGroup
+  description: Provisions an AWS EC2 Security Group for application workloads.
+
+  config_schema:
+    - name: vpcId
+      type: string
+    - name: albSg
+      type: string
+
+  resources: |
+    # App Security Group
+    app{{ .ResourcePrefix }}:
+      type: aws:ec2:SecurityGroup
+      properties:
+        description: Security group for {{ .ServiceName }} app
+        vpcId: ${vpcId}
+        ingress:
+          - fromPort: 4000
+            toPort: 4003
+            protocol: tcp
+            securityGroups:
+              - ${albSg}
+            description: HTTP server
+        egress:
+          - fromPort: 0
+            toPort: 0
+            protocol: "-1"
+            cidrBlocks:
+              - 0.0.0.0/0
+        tags:
+          Name: {{ .ServiceName }}-app-sg
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+  expected_outputs:
+    - appSgId

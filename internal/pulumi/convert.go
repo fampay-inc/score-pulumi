@@ -123,6 +123,14 @@ func Convert(ctx *ConvertContext) (*Project, error) {
 				}
 			}
 		}
+
+		// Merge outputs
+		for name, value := range output.Outputs {
+			if _, exists := project.Outputs[name]; exists {
+				return nil, fmt.Errorf("duplicate output name '%s'", name)
+			}
+			project.Outputs[name] = value
+		}
 	}
 
 	return project, nil
