@@ -4,7 +4,6 @@ package templateprov
 import (
 	"bytes"
 	"fmt"
-	"strings"
 	"text/template"
 
 	"github.com/Masterminds/sprig/v3"
@@ -159,9 +158,13 @@ type templateData struct {
 
 // Provision implements provisioners.Provisioner.
 func (p *TemplateProvisioner) Provision(ctx *provisioners.ProvisionContext) (*provisioners.ProvisionOutput, error) {
+	/**
+	* Used to provide data to the template. 
+	* The values within the template for these variables are subsituted with the values from the context.
+	*/
 	data := templateData{
 		ResourceId:     ctx.ResourceId,
-		ResourcePrefix: "db" + strings.Title(ctx.ResourceId),
+		ResourcePrefix: ctx.ResourceId, // TODO(yogesh) Check if this needs to be different than resourceId
 		ServiceName:    ctx.ServiceName,
 		Environment:    ctx.Environment,
 		Params:         ctx.Params,

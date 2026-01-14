@@ -167,7 +167,7 @@ Available in templates:
 | Variable | Description | Example |
 |----------|-------------|---------|
 | `.ResourceId` | Resource ID from Score file | `"db"` |
-| `.ResourcePrefix` | Prefixed resource name | `"dbMyService"` |
+| `.ResourcePrefix` | Prefixed resource name | `"db"` |
 | `.ServiceName` | Workload name from metadata | `"my-service"` |
 | `.Environment` | Target environment | `"uat"` or `"prod"` |
 | `.Params` | Resource parameters | `map[string]interface{}` |
