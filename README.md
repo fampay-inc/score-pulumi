@@ -6,6 +6,8 @@ A tool to convert [Score](https://score.dev) specifications into Pulumi YAML man
 
 `score-pulumi` translates platform-agnostic Score workload specifications into Pulumi YAML configurations. It uses a template-based provisioner system to generate AWS resources like RDS databases, Secrets Manager credentials, security groups, and more.
 
+📖 **See [PROVISIONERS.md](PROVISIONERS.md) for a complete reference of all available provisioners and infrastructure resources.**
+
 ## Architecture
 
 ```mermaid
