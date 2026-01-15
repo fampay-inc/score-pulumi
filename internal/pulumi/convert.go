@@ -67,7 +67,7 @@ func Convert(ctx *ConvertContext) (*Project, error) {
 	// Add standard variables
 	project.Variables["serviceName"] = ctx.ServiceName
 	project.Variables["tags"] = map[string]interface{}{
-		"Name":          "${name}",
+		"Name":          "${serviceName}",
 		"cost-center":   "${serviceName}",
 		"business-unit": "Product",
 	}

@@ -2,11 +2,11 @@
 apiVersion: score.dev/v1b1
 
 metadata:
-  name: my-service
+  name: score-poc-service
 
 containers:
   app:
-    image: my-service:latest
+    image: score-poc-service:latest
     variables:
       DB_HOST: "${resources.db.host}"
       DB_PORT: "${resources.db.port}"

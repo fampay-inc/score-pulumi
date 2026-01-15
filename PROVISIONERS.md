@@ -4,7 +4,7 @@
 
 ## Architecture Diagram
 
-🎨 **[Architecture Diagram](https://excalidraw.com/#json=Wrfpyu51iBFfD4lNNrGSq,G7GmGSDE_Sg6O0sXAAyVjQ)**
+🎨 **[Architecture Diagram](https://excalidraw.com/#json=pFgZMbN3_eyQE45NoKOUN,Tp50y0Rlmq1lBsiz938Idw)**
 
 ---
 

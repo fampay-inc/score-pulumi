@@ -12,10 +12,6 @@
       type: string
     - name: privateSubnetIds
       type: string
-    - name: appSgId
-      type: string
-    - name: irsaRoleName
-      type: string
     - name: bastionHost
       type: string
       optional: true
@@ -94,7 +90,7 @@
             toPort: 5432
             protocol: tcp
             securityGroups:
-              - ${appSgId}
+              - {{ .Config.appSgId }}
               {{ if .Config.bastionHost }}- ${bastionHost}{{ end }}
             description: service-access
         egress: []
@@ -217,14 +213,14 @@
     {{ .ResourcePrefix }}RootCredsIrsaAttachment:
       type: aws:iam:RolePolicyAttachment
       properties:
-        role: ${irsaRoleName}
+        role: {{ .Config.irsaRoleName }}
         policyArn: ${{"{"}}{{ .ResourcePrefix }}RootCredsAccessPolicy.arn{{"}"}}
 
     # Attach App Creds Policy to IRSA Role
     {{ .ResourcePrefix }}AppCredsIrsaAttachment:
       type: aws:iam:RolePolicyAttachment
       properties:
-        role: ${irsaRoleName}
+        role: {{ .Config.irsaRoleName }}
         policyArn: ${{"{"}}{{ .ResourcePrefix }}AppCredsAccessPolicy.arn{{"}"}}
 
   # Outputs that can be referenced by the workload
