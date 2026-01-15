@@ -1,0 +1,91 @@
+# AWS Default Provisioner for score-pulumi
+# Generates common infrastructure: IRSA Role, App Security Group, ECR Repository
+
+- uri: template://default-provisioners/aws-default
+  type: default
+  description: Provisions default AWS infrastructure for application workloads (IRSA, App SG, ECR).
+
+  config_schema:
+    - name: vpcId
+      type: string
+    - name: albSg
+      type: string
+    - name: oidcProviderArn
+      type: string
+    - name: oidcProviderUrl
+      type: string
+    - name: k8sNamespace
+      type: string
+    - name: k8sServiceAccount
+      type: string
+
+  resources: |
+    # IRSA Role - IAM Role for EKS Service Accounts
+    {{ .ResourcePrefix }}IrsaRole:
+      type: aws:iam:Role
+      properties:
+        assumeRolePolicy:
+          fn::toJSON:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Principal:
+                  Federated: ${oidcProviderArn}
+                Action: sts:AssumeRoleWithWebIdentity
+                Condition:
+                  StringEquals:
+                    "${oidcProviderUrl}:aud": sts.amazonaws.com
+                    "${oidcProviderUrl}:sub": "system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}"
+        tags:
+          Name: {{ .ServiceName }}-irsa-role
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # App Security Group
+    {{ .ResourcePrefix }}AppSG:
+      type: aws:ec2:SecurityGroup
+      properties:
+        description: Security group for {{ .ServiceName }} app
+        vpcId: ${vpcId}
+        ingress:
+          - fromPort: 4000
+            toPort: 4003
+            protocol: tcp
+            securityGroups:
+              - ${albSg}
+            description: HTTP server
+        egress:
+          - fromPort: 0
+            toPort: 0
+            protocol: "-1"
+            cidrBlocks:
+              - 0.0.0.0/0
+        tags:
+          Name: {{ .ServiceName }}-app-sg
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # ECR Repository
+    {{ .ResourcePrefix }}EcrRepo:
+      type: aws:ecr:Repository
+      properties:
+        name: {{ .ServiceName }}
+        imageScanningConfiguration:
+          scanOnPush: true
+        imageTagMutability: MUTABLE
+        tags:
+          Name: {{ .ServiceName }}-app-repo
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+  outputs: |
+    irsaRoleArn: ${{"{"}}{{ .ResourcePrefix }}IrsaRole.arn{{"}"}}
+    irsaRoleName: ${{"{"}}{{ .ResourcePrefix }}IrsaRole.name{{"}"}}
+    appSgId: ${{"{"}}{{ .ResourcePrefix }}AppSG.id{{"}"}}
+    ecrRepoUrl: ${{"{"}}{{ .ResourcePrefix }}EcrRepo.repositoryUrl{{"}"}}
+
+  expected_outputs:
+    - irsaRoleArn
+    - irsaRoleName
+    - appSgId
+    - ecrRepoUrl

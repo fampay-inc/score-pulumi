@@ -72,8 +72,28 @@ func Convert(ctx *ConvertContext) (*Project, error) {
 		"business-unit": "Product",
 	}
 
+	// 1. Inject default resource if missing
+	defaultResID := "default"
+	if _, exists := ctx.Resources[defaultResID]; !exists {
+		ctx.Resources[defaultResID] = ResourceSpec{Type: "default"}
+	}
+
+	// 2. Identify resources to process (default first)
+	var orderedResources []string
+	orderedResources = append(orderedResources, defaultResID)
+	for resID := range ctx.Resources {
+		if resID != defaultResID {
+			orderedResources = append(orderedResources, resID)
+		}
+	}
+
+	// Shared configuration from default provisioner outputs
+	sharedConfig := make(map[string]string)
+
 	// Process each resource
-	for resourceId, resourceSpec := range ctx.Resources {
+	for _, resourceId := range orderedResources {
+		resourceSpec := ctx.Resources[resourceId]
+
 		// Find a matching provisioner
 		var matchedProvisioner provisioners.Provisioner
 		for _, p := range ctx.Provisioners {
@@ -99,10 +119,24 @@ func Convert(ctx *ConvertContext) (*Project, error) {
 			Config:        make(map[string]string),
 		}
 
+		// Inject shared config
+		for k, v := range sharedConfig {
+			provCtx.Config[k] = v
+		}
+
 		// Provision the resource
 		output, err := matchedProvisioner.Provision(provCtx)
 		if err != nil {
 			return nil, fmt.Errorf("failed to provision resource '%s': %w", resourceId, err)
+		}
+
+		// If this is the default provisioner, capture outputs for shared config
+		if resourceId == defaultResID {
+			for k, v := range output.Outputs {
+				// Convert output value to string
+				// In Pulumi YAML generation, values are typically strings or string-compatible
+				sharedConfig[k] = fmt.Sprintf("%v", v)
+			}
 		}
 
 		// Merge resources

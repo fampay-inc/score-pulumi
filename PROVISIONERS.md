@@ -4,8 +4,7 @@
 
 ## Architecture Diagram
 
-<!-- Replace the URL below with your Excalidraw public link -->
-![Architecture Diagram](https://excalidraw.com/#json=YOUR_EXCALIDRAW_ID)
+🎨 **[Architecture Diagram](https://excalidraw.com/#json=Wrfpyu51iBFfD4lNNrGSq,G7GmGSDE_Sg6O0sXAAyVjQ)**
 
 ---
 
@@ -13,13 +12,37 @@
 
 | Provisioner | Type | Cloud | Description |
 |-------------|------|-------|-------------|
+| [Default](#default-provisioner) | `default` | AWS | IRSA Role, App Security Group, ECR Repository |
 | [Cache](#cache-provisioner) | `cache` | AWS | ElastiCache Valkey cluster with secrets management |
 | [RDS](#rds-provisioner) | `postgres` | AWS | RDS PostgreSQL instance with secrets management |
-| [Security Group](#security-group-provisioner) | `securityGroup` | AWS | EC2 Security Group for application workloads |
 
 ---
 
 ## AWS Provisioners
+
+### Default Provisioner
+
+**File**: [`default.provisioners.yaml`](internal/command/provisioners/aws/default.provisioners.yaml)  
+**Type**: `default`  
+**Purpose**: Provisions common infrastructure for application workloads - IRSA role for EKS, App Security Group, and ECR Repository.
+
+| Resource | AWS Type | Purpose |
+|----------|----------|---------|
+| `{{ .ResourcePrefix }}IrsaRole` | `aws:iam:Role` | IRSA role for EKS service accounts |
+| `{{ .ResourcePrefix }}AppSG` | `aws:ec2:SecurityGroup` | App security group (ports 4000-4003) |
+| `{{ .ResourcePrefix }}EcrRepo` | `aws:ecr:Repository` | Container registry for app images |
+
+**Config Required**:
+- `vpcId` - VPC ID
+- `albSg` - ALB security group ID
+- `oidcProviderArn` - EKS OIDC provider ARN
+- `oidcProviderUrl` - EKS OIDC provider URL
+- `k8sNamespace` - Kubernetes namespace
+- `k8sServiceAccount` - Kubernetes service account name
+
+**Outputs**: `irsaRoleArn`, `irsaRoleName`, `appSgId`, `ecrRepoUrl`
+
+---
 
 ### Cache Provisioner
 
@@ -33,6 +56,7 @@
 | `{{ .ResourcePrefix }}CredsSecret` | `aws:secretsmanager:Secret` | Store cache credentials |
 | `{{ .ResourcePrefix }}CredsSecretVersion` | `aws:secretsmanager:SecretVersion` | Credential values (username/password) |
 | `{{ .ResourcePrefix }}CredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access secrets |
+| `{{ .ResourcePrefix }}CredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach policy to IRSA role |
 | `{{ .ResourcePrefix }}SubnetGroup` | `aws:elasticache:SubnetGroup` | Subnet group for cache cluster |
 | `{{ .ResourcePrefix }}SG` | `aws:ec2:SecurityGroup` | Security group (port 6379) |
 | `{{ .ResourcePrefix }}KmsKey` | `aws:kms:Key` | Encryption key for at-rest encryption |
@@ -43,6 +67,7 @@
 - `vpcId` - VPC ID
 - `privateSubnetIds` - Comma-separated subnet IDs
 - `appSgId` - Application security group ID
+- `irsaRoleName` - IRSA role name (from default provisioner)
 - `bastionHost` (optional) - Bastion host security group
 - `eksCluster` (optional) - EKS cluster security group
 
@@ -62,6 +87,7 @@
 | `{{ .ResourcePrefix }}RootCredsSecret` | `aws:secretsmanager:Secret` | Store root credentials |
 | `{{ .ResourcePrefix }}RootCredsSecretVersion` | `aws:secretsmanager:SecretVersion` | Root credential values |
 | `{{ .ResourcePrefix }}RootCredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access root secrets |
+| `{{ .ResourcePrefix }}RootCredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach root policy to IRSA role |
 | `{{ .ResourcePrefix }}SubnetGroup` | `aws:rds:SubnetGroup` | DB subnet group |
 | `{{ .ResourcePrefix }}SG` | `aws:ec2:SecurityGroup` | Security group (port 5432) |
 | `{{ .ResourcePrefix }}KmsKey` | `aws:kms:Key` | Encryption key |
@@ -71,32 +97,16 @@
 | `{{ .ResourcePrefix }}AppCredsSecret` | `aws:secretsmanager:Secret` | Store app credentials |
 | `{{ .ResourcePrefix }}AppCredsSecretVersion` | `aws:secretsmanager:SecretVersion` | App credential values |
 | `{{ .ResourcePrefix }}AppCredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access app secrets |
+| `{{ .ResourcePrefix }}AppCredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach app policy to IRSA role |
 
 **Config Required**:
 - `vpcId` - VPC ID
 - `privateSubnetIds` - Comma-separated subnet IDs
 - `appSgId` - Application security group ID
+- `irsaRoleName` - IRSA role name (from default provisioner)
 - `bastionHost` (optional) - Bastion host security group
 
 **Outputs**: `host`, `dbName`
-
----
-
-### Security Group Provisioner
-
-**File**: [`sg.provisioners.yaml`](internal/command/provisioners/aws/sg.provisioners.yaml)  
-**Type**: `securityGroup`  
-**Purpose**: Provisions an AWS EC2 Security Group for application workloads.
-
-| Resource | AWS Type | Purpose |
-|----------|----------|---------|
-| `app{{ .ResourcePrefix }}` | `aws:ec2:SecurityGroup` | App security group (ports 4000-4003) |
-
-**Config Required**:
-- `vpcId` - VPC ID
-- `albSg` - ALB security group ID
-
-**Outputs**: `appSgId`
 
 ---
 

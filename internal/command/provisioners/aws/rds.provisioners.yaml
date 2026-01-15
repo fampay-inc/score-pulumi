@@ -14,6 +14,8 @@
       type: string
     - name: appSgId
       type: string
+    - name: irsaRoleName
+      type: string
     - name: bastionHost
       type: string
       optional: true
@@ -210,6 +212,20 @@
           Name: {{ .ServiceName }}-app-db-creds-access
           cost-center: {{ .ServiceName }}
           business-unit: Product
+
+    # Attach Root Creds Policy to IRSA Role
+    {{ .ResourcePrefix }}RootCredsIrsaAttachment:
+      type: aws:iam:RolePolicyAttachment
+      properties:
+        role: ${irsaRoleName}
+        policyArn: ${{"{"}}{{ .ResourcePrefix }}RootCredsAccessPolicy.arn{{"}"}}
+
+    # Attach App Creds Policy to IRSA Role
+    {{ .ResourcePrefix }}AppCredsIrsaAttachment:
+      type: aws:iam:RolePolicyAttachment
+      properties:
+        role: ${irsaRoleName}
+        policyArn: ${{"{"}}{{ .ResourcePrefix }}AppCredsAccessPolicy.arn{{"}"}}
 
   # Outputs that can be referenced by the workload
   outputs: |

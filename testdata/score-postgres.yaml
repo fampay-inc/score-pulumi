@@ -17,5 +17,3 @@ containers:
 resources:
   db:
     type: postgres
-  sg: 
-    type: securityGroup

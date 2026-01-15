@@ -19,6 +19,8 @@ flowchart LR
     E --> F[Pulumi.<environment>.yaml]
 ```
 
+📖 **See [ARCHITECTURE.md](ARCHITECTURE.md) for a deep dive into the repository structure and command workflow.**
+
 The tool follows this flow:
 
 1. **Init**: Sets up `.score-pulumi` state directory and copies default provisioners

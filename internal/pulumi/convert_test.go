@@ -3,13 +3,17 @@ package pulumi
 import (
 	"testing"
 
-	"gitlab.famapp.in/infra/score-pulumi/internal/provisioners"
 	"gitlab.famapp.in/infra/score-pulumi/internal/provisioners/loader"
 )
 
 func TestConvert(t *testing.T) {
 	// Load test provisioner
 	provContent := `
+- uri: template://test/default
+  type: default
+  description: Test default provisioner
+  outputs: |
+    irsaRoleName: test-irsa-role
 - uri: template://test/postgres
   type: postgres
   description: Test postgres provisioner
@@ -75,10 +79,23 @@ func TestConvert(t *testing.T) {
 }
 
 func TestConvertNoMatchingProvisioner(t *testing.T) {
+	// Provide default provisioner so we fail on the postgres one
+	provContent := `
+- uri: template://test/default
+  type: default
+  description: Test default provisioner
+  outputs: |
+    irsaRoleName: test-irsa-role
+`
+	provs, err := loader.LoadProvisioners([]byte(provContent))
+	if err != nil {
+		t.Fatalf("failed to load provisioners: %v", err)
+	}
+
 	ctx := &ConvertContext{
 		ServiceName:  "my-service",
 		Environment:  "uat",
-		Provisioners: []provisioners.Provisioner{}, // Empty
+		Provisioners: provs,
 		Resources: map[string]ResourceSpec{
 			"db": {
 				Type: "postgres",
@@ -86,15 +103,24 @@ func TestConvertNoMatchingProvisioner(t *testing.T) {
 		},
 	}
 
-	_, err := Convert(ctx)
+	_, err = Convert(ctx)
 	if err == nil {
 		t.Error("expected error for missing provisioner")
+	}
+	// Verify it fails on the postgres resource, not default
+	if err != nil && err.Error() != "no provisioner found for resource 'db' of type 'postgres'" {
+		t.Errorf("expected postgres provisioner error, got: %v", err)
 	}
 }
 
 func TestConvertDuplicateOutputs(t *testing.T) {
 	// Test that duplicate outputs from multiple resources cause an error
 	provContent := `
+- uri: template://test/default
+  type: default
+  description: Test default provisioner
+  outputs: |
+    irsaRoleName: test-irsa-role
 - uri: template://test/postgres
   type: postgres
   description: Test postgres provisioner
