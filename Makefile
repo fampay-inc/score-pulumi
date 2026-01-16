@@ -17,3 +17,15 @@ build:
 test:
 	go vet ./...    
 	go test ./... -cover -race
+
+clean:
+	rm -f score-pulumi
+	rm -rf .score-pulumi
+	rm -f Pulumi.yaml
+
+run:
+	make clean
+	go build -o score-pulumi ./cmd
+	go test ./...
+	./score-pulumi init --no-sample
+	./score-pulumi generate testdata/score-postgres.yaml -o Pulumi.yaml
