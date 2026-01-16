@@ -6,7 +6,6 @@ uat:
   oidcProviderArn: "arn:aws:iam::661238243294:oidc-provider/oidc.eks.ap-south-1.amazonaws.com/id/1C4B9155A73DB40736F153A29957AC0A"
   albSg: "sg-0aeeb3b5d5b46e424"
   eksCluster: "sg-0aeeb3b5d5b46e424"
-  bastionHost: "sg-0aeeb3b5d5b46e424"
   k8sNamespace: "{{ .Env }}-{{ .ServiceName }}"
   k8sServiceAccount: "{{ .ServiceName }}-service-account"
 

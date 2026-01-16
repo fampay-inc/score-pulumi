@@ -12,9 +12,6 @@
       type: string
     - name: privateSubnetIds
       type: string
-    - name: bastionHost
-      type: string
-      optional: true
 
   # Pulumi resources to generate
   resources: |
@@ -91,7 +88,6 @@
             protocol: tcp
             securityGroups:
               - {{ .Config.appSgId }}
-              {{ if .Config.bastionHost }}- ${bastionHost}{{ end }}
             description: service-access
         egress: []
         tags:
