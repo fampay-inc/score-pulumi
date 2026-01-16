@@ -63,13 +63,16 @@
 | `{{ .ResourcePrefix }}ParameterGroup` | `aws:elasticache:ParameterGroup` | Valkey 8 parameter group (cluster-enabled) |
 | `{{ .ResourcePrefix }}` | `aws:elasticache:ReplicationGroup` | Valkey cluster with replication |
 
+**Score Parameters (Optional):**
+| Name | Description | Default |
+|------|-------------|---------|
+| `nodeType` | The ElastiCache node type | `cache.r6g.large` |
+
 **Config Required**:
 - `vpcId` - VPC ID
 - `privateSubnetIds` - Comma-separated subnet IDs
 - `appSgId` - Application security group ID
 - `irsaRoleName` - IRSA role name (from default provisioner)
-- `bastionHost` (optional) - Bastion host security group
-- `eksCluster` (optional) - EKS cluster security group
 
 **Outputs**: `cacheHost`
 
@@ -99,12 +102,18 @@
 | `{{ .ResourcePrefix }}AppCredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access app secrets |
 | `{{ .ResourcePrefix }}AppCredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach app policy to IRSA role |
 
+**Score Parameters (Optional):**
+| Name | Description | Default |
+|------|-------------|---------|
+| `instanceClass` | The RDS instance class | `db.t4g.medium` |
+| `engineVersion` | Postgres engine version (family derived from major version) | `16.4` |
+| `allocatedStorage` | Initial storage size in GB | `30` |
+
 **Config Required**:
 - `vpcId` - VPC ID
 - `privateSubnetIds` - Comma-separated subnet IDs
 - `appSgId` - Application security group ID
 - `irsaRoleName` - IRSA role name (from default provisioner)
-- `bastionHost` (optional) - Bastion host security group
 
 **Outputs**: `host`, `dbName`
 

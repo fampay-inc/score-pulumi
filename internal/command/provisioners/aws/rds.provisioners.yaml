@@ -27,6 +27,7 @@
       type: aws:secretsmanager:Secret
       properties:
         name: rds/{{ .Environment }}/famapp@{{ .ServiceName }}
+        kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ .ServiceName }} Root DB creds
         tags:
           Name: {{ .ServiceName }}-root-db-secret
@@ -40,14 +41,14 @@
         secretId: ${{"{"}}{{ .ResourcePrefix }}RootCredsSecret.id{{"}"}}
         secretString:
           fn::toJSON:
-            username: famapp
+            username: "{{ .Params.username | default "famapp" }}"
             password: ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
 
     # Database Root Credentials Access Policy
     {{ .ResourcePrefix }}RootCredsAccessPolicy:
       type: aws:iam:Policy
       properties:
-        description: Allow EKS pods to access root db creds from secrets manager
+        description: Allow application pods to access root db creds from secrets manager
         policy:
           fn::toJSON:
             Version: "2012-10-17"
@@ -108,7 +109,7 @@
     {{ .ResourcePrefix }}ParameterGroup:
       type: aws:rds:ParameterGroup
       properties:
-        family: postgres16
+        family: postgres{{ regexReplaceAll "[.].*" (.Params.engineVersion | default "16.4" | toString) "" }}
         name: {{ .ServiceName }}-{{ .ResourcePrefix }}-paramgroup
         parameters:
           - name: idle_in_transaction_session_timeout
@@ -122,7 +123,7 @@
           - name: statement_timeout
             value: "60000"
         tags:
-          Name: {{ .ServiceName }}-pg-16
+          Name: {{ .ServiceName }}-pg-{{ regexReplaceAll "[.].*" (.Params.engineVersion | default "16.4" | toString) "" }}
           cost-center: {{ .ServiceName }}
           business-unit: Product
 
@@ -131,32 +132,32 @@
       type: aws:rds:Instance
       properties:
         engine: postgres
-        engineVersion: "16.4"
-        instanceClass: db.t4g.medium
+        engineVersion: "{{ .Params.engineVersion | default "16.4" }}"
+        instanceClass: {{ .Params.instanceClass | default "db.t4g.medium" }}
         identifier: {{ .ServiceName }}-{{ .Environment }}
         dbName: {{ .ServiceName }}
         parameterGroupName: ${{"{"}}{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
         password: ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
-        skipFinalSnapshot: true
-        username: famapp
+        skipFinalSnapshot: {{ .Params.skipFinalSnapshot | default true }}
+        username: "{{ .Params.username | default "famapp" }}"
         vpcSecurityGroupIds:
           - ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}}
         dbSubnetGroupName: ${{"{"}}{{ .ResourcePrefix }}SubnetGroup.name{{"}"}}
-        deletionProtection: true
+        deletionProtection: {{ .Params.deletionProtection | default true }}
         tags:
           Name: {{ .ServiceName }}-db
           cost-center: {{ .ServiceName }}
           business-unit: Product
-        storageEncrypted: true
-        performanceInsightsEnabled: true
+        storageEncrypted: {{ .Params.storageEncrypted | default true }}
+        performanceInsightsEnabled: {{ .Params.performanceInsightsEnabled | default true }}
         kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
-        maxAllocatedStorage: 100
-        allocatedStorage: 30
-        backupRetentionPeriod: 7
-        backupWindow: "21:30-22:30"
-        multiAz: false
-        applyImmediately: false
-        storageType: gp3
+        maxAllocatedStorage: {{ if .Params.allocatedStorage }}{{ mul .Params.allocatedStorage 2 }}{{ else }}100{{ end }}
+        allocatedStorage: {{ .Params.allocatedStorage | default 30 }}
+        backupRetentionPeriod: {{ .Params.backupRetentionPeriod | default 7 }}
+        backupWindow: "{{ .Params.backupWindow | default "21:30-22:30" }}"
+        multiAz: {{ .Params.multiAz | default false }}
+        applyImmediately: {{ .Params.applyImmediately | default false }}
+        storageType: "{{ .Params.storageType | default "gp3" }}"
 
     # App Database Password
     {{ .ResourcePrefix }}AppPassword:
@@ -170,6 +171,7 @@
       type: aws:secretsmanager:Secret
       properties:
         name: rds/{{ .Environment }}/{{ .ServiceName }}_app@{{ .ServiceName }}
+        kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ .ServiceName }} App DB creds
         tags:
           Name: {{ .ServiceName }}-app-db-secret
@@ -190,7 +192,7 @@
     {{ .ResourcePrefix }}AppCredsAccessPolicy:
       type: aws:iam:Policy
       properties:
-        description: Allow EKS pods to access app db creds from secrets manager
+        description: Allow application pods to access app db creds from secrets manager
         policy:
           fn::toJSON:
             Version: "2012-10-17"

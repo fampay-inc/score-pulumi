@@ -18,5 +18,11 @@ containers:
 resources:
   db:
     type: postgres
+    params:
+      instanceClass: db.t3.micro
+      engineVersion: "15.4"
+      allocatedStorage: 50
   cache:
     type: cache
+    params:
+      nodeType: cache.t3.micro

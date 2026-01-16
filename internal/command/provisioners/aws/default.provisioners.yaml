@@ -49,7 +49,7 @@
         vpcId: ${vpcId}
         ingress:
           - fromPort: 4000
-            toPort: 4003
+            toPort: 4009
             protocol: tcp
             securityGroups:
               - ${albSg}

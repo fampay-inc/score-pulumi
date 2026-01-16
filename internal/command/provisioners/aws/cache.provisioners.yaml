@@ -26,6 +26,7 @@
       type: aws:secretsmanager:Secret
       properties:
         name: cache/{{ .Environment }}/famapp@{{ .ServiceName }}
+        kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ .ServiceName }} Cache creds
         tags:
           Name: {{ .ServiceName }}-cache-secret
@@ -141,13 +142,13 @@
         replicationGroupId: {{ .ServiceName }}-{{ .ResourcePrefix }}
         description: {{ .ServiceName }} valkey cluster
         engine: valkey
-        nodeType: cache.r6g.large
+        nodeType: {{ .Params.nodeType | default "cache.r6g.large" }}
         port: 6379
-        clusterMode: enabled
-        numNodeGroups: 2
-        replicasPerNodeGroup: 1
-        automaticFailoverEnabled: true
-        multiAzEnabled: false
+        clusterMode: {{ .Params.clusterMode | default "enabled" }}
+        numNodeGroups: {{ .Params.numNodeGroups | default 1 }}
+        replicasPerNodeGroup: {{ .Params.replicasPerNodeGroup | default 1 }}
+        automaticFailoverEnabled: {{ .Params.automaticFailoverEnabled | default true }}
+        multiAzEnabled: {{ .Params.multiAzEnabled | default false }}
         preferredCacheClusterAzs:
           - ap-south-1b
           - ap-south-1b
@@ -156,8 +157,8 @@
         subnetGroupName: ${{"{"}}{{ .ResourcePrefix }}SubnetGroup.name{{"}"}}
         parameterGroupName: ${{"{"}}{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
         authToken: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
-        transitEncryptionEnabled: true
-        atRestEncryptionEnabled: true
+        transitEncryptionEnabled: {{ .Params.transitEncryptionEnabled | default true }}
+        atRestEncryptionEnabled: {{ .Params.atRestEncryptionEnabled | default true }}
 
   # Outputs that can be referenced by the workload
   outputs: |
