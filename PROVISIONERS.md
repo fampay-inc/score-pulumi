@@ -71,7 +71,7 @@
 - `bastionHost` (optional) - Bastion host security group
 - `eksCluster` (optional) - EKS cluster security group
 
-**Outputs**: `host`
+**Outputs**: `cacheHost`
 
 ---
 

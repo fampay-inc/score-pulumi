@@ -11,8 +11,6 @@
       type: string
     - name: privateSubnetIds
       type: string
-    - name: appSgId
-      type: string
     - name: bastionHost
       type: string
       optional: true
@@ -44,11 +42,11 @@
     {{ .ResourcePrefix }}CredsSecretVersion:
       type: aws:secretsmanager:SecretVersion
       properties:
-        secretId: ${{"{"}}"{{ .ResourcePrefix }}CredsSecret.id{{"}"}}
+        secretId: ${{"{"}}{{ .ResourcePrefix }}CredsSecret.id{{"}"}}
         secretString:
           fn::toJSON:
             username: famapp
-            password: ${{"{"}}"{{ .ResourcePrefix }}Password.result{{"}"}}
+            password: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
 
     # Cache Credentials Access Policy
     {{ .ResourcePrefix }}CredsAccessPolicy:
@@ -71,11 +69,18 @@
                   - secretsmanager:DescribeSecret
                   - secretsmanager:ListSecretVersionIds
                 Resource:
-                  - ${{"{"}}"{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+                  - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
         tags:
           Name: {{ .ServiceName }}-cache-creds-access
           cost-center: {{ .ServiceName }}
           business-unit: Product
+
+    # Attach Cache Creds Policy to IRSA Role
+    {{ .ResourcePrefix }}CredsIrsaAttachment:
+      type: aws:iam:RolePolicyAttachment
+      properties:
+        role: {{ .Config.irsaRoleName }}
+        policyArn: ${{"{"}}{{ .ResourcePrefix }}CredsAccessPolicy.arn{{"}"}}
 
     # Cache Subnet Group
     {{ .ResourcePrefix }}SubnetGroup:
@@ -102,7 +107,7 @@
             toPort: 6379
             protocol: tcp
             securityGroups:
-              - ${appSgId}
+              - {{ .Config.appSgId }}
               {{ if .Config.bastionHost }}- ${bastionHost}{{ end }}
               {{ if .Config.eksCluster }}- ${eksCluster}{{ end }}
             description: service-access
@@ -155,16 +160,16 @@
           - ap-south-1b
           - ap-south-1b
         securityGroupIds:
-          - ${{"{"}}"{{ .ResourcePrefix }}SG.id{{"}"}}
-        subnetGroupName: ${{"{"}}"{{ .ResourcePrefix }}SubnetGroup.name{{"}"}}
-        parameterGroupName: ${{"{"}}"{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
-        authToken: ${{"{"}}"{{ .ResourcePrefix }}Password.result{{"}"}}
+          - ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}}
+        subnetGroupName: ${{"{"}}{{ .ResourcePrefix }}SubnetGroup.name{{"}"}}
+        parameterGroupName: ${{"{"}}{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
+        authToken: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
         transitEncryptionEnabled: true
         atRestEncryptionEnabled: true
 
   # Outputs that can be referenced by the workload
   outputs: |
-    host: ${{"{"}}"{{ .ResourcePrefix }}.configurationEndpointAddress{{"}"}}
+    cacheHost: ${{"{"}}{{ .ResourcePrefix }}.configurationEndpointAddress{{"}"}}
 
   expected_outputs:
-    - host
+    - cacheHost

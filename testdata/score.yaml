@@ -13,7 +13,10 @@ containers:
       DB_NAME: "${resources.db.name}"
       DB_USERNAME: "${resources.db.username}"
       DB_PASSWORD: "${resources.db.password}"
+      CACHE_HOST: "${resources.cache.cacheHost}"
 
 resources:
   db:
     type: postgres
+  cache:
+    type: cache
