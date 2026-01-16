@@ -1,12 +1,16 @@
 package command
 import (
+	"bytes"
 	"fmt"
+	"strings"
+	"text/template"
 	"log/slog"
 	"os"
 
 	"github.com/spf13/cobra"
 	"gopkg.in/yaml.v3"
 
+	"gitlab.famapp.in/infra/score-pulumi/internal/config"
 	"gitlab.famapp.in/infra/score-pulumi/internal/project"
 	"gitlab.famapp.in/infra/score-pulumi/internal/provisioners/loader"
 	"gitlab.famapp.in/infra/score-pulumi/internal/pulumi"
@@ -130,7 +134,7 @@ arguments.
 			// Write output
 			outputFile, _ := cmd.Flags().GetString(generateCmdOutputFlag)
 			if outputFile == "" {
-				outputFile = fmt.Sprintf("Pulumi.%s.yaml", environment)
+				outputFile = fmt.Sprintf("Pulumi.yaml")
 			}
 
 			if err := writePulumiProject(proj, outputFile); err != nil {
@@ -138,6 +142,14 @@ arguments.
 			}
 
 			slog.Info(fmt.Sprintf("Generated Pulumi manifest: %s", outputFile))
+
+			// Write stack configuration
+			stackFile := fmt.Sprintf("Pulumi.%s-%s.yaml", serviceName, environment)
+			if err := writeStackConfig(proj, stackFile, environment); err != nil {
+				slog.Warn(fmt.Sprintf("Failed to write stack config: %v", err))
+			} else {
+				slog.Info(fmt.Sprintf("Generated Pulumi stack config: %s", stackFile))
+			}
 		}
 
 		return nil
@@ -199,5 +211,66 @@ func getMap(m map[string]interface{}, key string) map[string]interface{} {
 	if v, ok := m[key].(map[string]interface{}); ok {
 		return v
 	}
+	return nil
+}
+
+func writeStackConfig(proj *pulumi.Project, path string, env string) error {
+	defaults, err := config.GetDefaults(env)
+	if err != nil {
+		return fmt.Errorf("failed to load defaults: %w", err)
+	}
+
+	configData := make(map[string]interface{})
+
+	// Add config section
+	configMap := make(map[string]interface{})
+
+	tmplData := struct {
+		Env         string
+		ServiceName string
+	}{
+		Env:         env,
+		ServiceName: proj.Name,
+	}
+
+	for key, spec := range proj.Configuration {
+		// Use project name as namespace
+		fullKey := fmt.Sprintf("%s:%s", proj.Name, key)
+
+		val := spec.Default
+
+		// Check explicit environment defaults
+		if v, ok := defaults[key]; ok {
+			if strings.Contains(v, "{{") {
+				tmpl, err := template.New("val").Parse(v)
+				if err == nil {
+					var buf bytes.Buffer
+					if err := tmpl.Execute(&buf, tmplData); err == nil {
+						v = buf.String()
+					}
+				}
+			}
+			val = v
+		} else if val == "" {
+			val = fmt.Sprintf("<%s>", spec.Type) // Placeholder
+		}
+		configMap[fullKey] = val
+	}
+	
+	// Also add any other defaults not in schema directly but useful?
+	// E.g. aws:region if not in schema. 
+	// (Schema is derived from provisioners. If provisioner requests it, it is in schema.)
+	
+	configData["config"] = configMap
+
+	data, err := yaml.Marshal(configData)
+	if err != nil {
+		return fmt.Errorf("failed to marshal stack config: %w", err)
+	}
+
+	if err := os.WriteFile(path, data, 0644); err != nil {
+		return fmt.Errorf("failed to write file: %w", err)
+	}
+
 	return nil
 }

@@ -21,11 +21,11 @@ test:
 clean:
 	rm -f score-pulumi
 	rm -rf .score-pulumi
-	rm -f Pulumi.yaml
+	rm -f Pulumi.*
 
 run:
 	make clean
 	go build -o score-pulumi ./cmd
 	go test ./...
 	./score-pulumi init --no-sample
-	./score-pulumi generate testdata/score.yaml -o Pulumi.yaml
+	./score-pulumi generate testdata/score.yaml
