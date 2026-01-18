@@ -1,0 +1,22 @@
+apiVersion: score.dev/v1b1
+metadata:
+  name: score-poc-service
+
+service:
+  name: score-poc-service
+  ports:
+    http:
+      port: 8080
+      targetPort: 4000
+
+containers:
+  main:
+    image: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/example-image:latest
+    variables:
+      REDIS_HOST: ${resources.cache.host}
+
+resources:
+  cache:
+    type: cache
+    params:
+      nodeType: cache.t4g.micro

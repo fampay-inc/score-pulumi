@@ -1,0 +1,176 @@
+name: score-poc-service
+runtime: yaml
+description: score-poc-service resources
+variables:
+    serviceName: score-poc-service
+    tags:
+        Name: ${serviceName}
+        business-unit: Product
+        cost-center: ${serviceName}
+config:
+    albSg:
+        type: string
+    k8sNamespace:
+        type: string
+    k8sServiceAccount:
+        type: string
+    mskClusterArn:
+        type: string
+    mskSgId:
+        type: string
+    oidcProviderArn:
+        type: string
+    oidcProviderUrl:
+        type: string
+    vpcId:
+        type: string
+resources:
+    defaultAppSG:
+        properties:
+            description: Security group for score-poc-service app
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 0
+                  protocol: "-1"
+                  toPort: 0
+            ingress:
+                - description: HTTP server
+                  fromPort: 4000
+                  protocol: tcp
+                  securityGroups:
+                    - ${albSg}
+                  toPort: 4009
+            name: score-poc-service-app-sg
+            tags:
+                Name: score-poc-service-app-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    defaultEcrRepo:
+        properties:
+            imageScanningConfiguration:
+                scanOnPush: true
+            imageTagMutability: MUTABLE
+            name: score-poc-service
+            tags:
+                Name: score-poc-service-app-repo
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:ecr:Repository
+    defaultIrsaRole:
+        properties:
+            assumeRolePolicy:
+                fn::toJSON:
+                    Statement:
+                        - Action: sts:AssumeRoleWithWebIdentity
+                          Condition:
+                            StringEquals:
+                                ${oidcProviderUrl}:aud: sts.amazonaws.com
+                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
+                          Effect: Allow
+                          Principal:
+                            Federated: ${oidcProviderArn}
+                    Version: "2012-10-17"
+            name: score-poc-service-role
+            tags:
+                Name: score-poc-service-irsa-role
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Role
+    mskCredsAccessPolicy:
+        properties:
+            description: Allow EKS pods to access score-poc-service MSK creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:ListSecrets
+                          Effect: Allow
+                          Resource: '*'
+                          Sid: ListAllSecrets
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                            - secretsmanager:DescribeSecret
+                            - secretsmanager:ListSecretVersionIds
+                          Effect: Allow
+                          Resource:
+                            - ${mskCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${mskKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-msk-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    mskCredsIrsaAttachment:
+        properties:
+            policyArn: ${mskCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    mskCredsSecret:
+        properties:
+            description: score-poc-service credentials for MSK cluster
+            kmsKeyId: ${mskKmsKey.id}
+            name: AmazonMSK_score-poc-service-app
+            tags:
+                Name: score-poc-service-msk-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    mskCredsSecretVersion:
+        properties:
+            secretId: ${mskCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${mskPassword.result}
+                    username: customMskUser
+        type: aws:secretsmanager:SecretVersion
+    mskKmsAlias:
+        properties:
+            name: alias/score-poc-service-msk-key
+            targetKeyId: ${mskKmsKey.id}
+        type: aws:kms:Alias
+    mskKmsKey:
+        properties:
+            description: KMS key for score-poc-service MSK credentials encryption
+            tags:
+                Name: score-poc-service-msk-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:kms:Key
+    mskPassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    mskScramAssociation:
+        properties:
+            clusterArn: ${mskClusterArn}
+            secretArnLists:
+                - ${mskCredsSecret.arn}
+        type: aws:msk:ScramSecretAssociation
+    mskSgIngressRule:
+        properties:
+            description: score-poc-service app access to MSK
+            fromPort: 9092
+            protocol: tcp
+            securityGroupId: ${mskSgId}
+            sourceSecurityGroupId: ${defaultAppSG.id}
+            toPort: 9098
+            type: ingress
+        type: aws:ec2:SecurityGroupRule
+outputs:
+    appSgId: ${defaultAppSG.id}
+    ecrRepoUrl: ${defaultEcrRepo.repositoryUrl}
+    irsaRoleArn: ${defaultIrsaRole.arn}
+    irsaRoleName: ${defaultIrsaRole.name}
+    mskSecretArn: ${mskCredsSecret.arn}
+    mskUsername: customMskUser

@@ -1,0 +1,23 @@
+apiVersion: score.dev/v1b1
+metadata:
+  name: score-poc-service
+
+service:
+  name: score-poc-service
+  ports:
+    http:
+      port: 8080
+      targetPort: 4000
+
+containers:
+  main:
+    image: 123456789012.dkr.ecr.ap-south-1.amazonaws.com/example-image:latest
+    variables:
+      MSK_USER: ${resources.msk.mskUsername}
+      MSK_SECRET: ${resources.msk.mskSecretArn}
+
+resources:
+  msk:
+    type: msk
+    params:
+      username: customMskUser
