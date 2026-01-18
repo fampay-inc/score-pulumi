@@ -24,6 +24,7 @@
     {{ .ResourcePrefix }}IrsaRole:
       type: aws:iam:Role
       properties:
+        name: {{ .ServiceName }}-role
         assumeRolePolicy:
           fn::toJSON:
             Version: "2012-10-17"

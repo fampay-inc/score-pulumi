@@ -105,6 +105,12 @@
           cost-center: {{ .ServiceName }}
           business-unit: Product
 
+    {{ .ResourcePrefix }}KmsAlias:
+      type: aws:kms:Alias
+      properties:
+        name: alias/{{ .ServiceName }}-rds-key
+        targetKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+
     # Database Parameter Group
     {{ .ResourcePrefix }}ParameterGroup:
       type: aws:rds:ParameterGroup
@@ -134,8 +140,8 @@
         engine: postgres
         engineVersion: "{{ .Params.engineVersion | default "16.4" }}"
         instanceClass: {{ .Params.instanceClass | default "db.t4g.medium" }}
-        identifier: {{ .ServiceName }}-{{ .Environment }}
-        dbName: {{ .ServiceName }}
+        identifier: {{ .ServiceName }}
+        dbName: {{ .ServiceName | replace "-" "_" }}
         parameterGroupName: ${{"{"}}{{ .ResourcePrefix }}ParameterGroup.name{{"}"}}
         password: ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
         skipFinalSnapshot: {{ .Params.skipFinalSnapshot | default true }}

@@ -124,6 +124,12 @@
           cost-center: {{ .ServiceName }}
           business-unit: Product
 
+    {{ .ResourcePrefix }}KmsAlias:
+      type: aws:kms:Alias
+      properties:
+        name: alias/{{ .ServiceName }}-cache-key
+        targetKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+
     # Cache Parameter Group
     {{ .ResourcePrefix }}ParameterGroup:
       type: aws:elasticache:ParameterGroup
