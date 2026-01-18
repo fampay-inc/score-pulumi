@@ -1,0 +1,516 @@
+name: score-poc-service
+runtime: yaml
+description: score-poc-service resources
+variables:
+    serviceName: score-poc-service
+    tags:
+        Name: ${serviceName}
+        business-unit: Product
+        cost-center: ${serviceName}
+config:
+    albSg:
+        type: string
+    k8sNamespace:
+        type: string
+    k8sServiceAccount:
+        type: string
+    mskClusterArn:
+        type: string
+    mskSgId:
+        type: string
+    oidcProviderArn:
+        type: string
+    oidcProviderUrl:
+        type: string
+    privateSubnetIds:
+        type: string
+    vpcId:
+        type: string
+resources:
+    cache:
+        properties:
+            atRestEncryptionEnabled: true
+            authToken: ${cachePassword.result}
+            automaticFailoverEnabled: true
+            clusterMode: enabled
+            description: score-poc-service valkey cluster
+            engine: valkey
+            kmsKeyId: ${cacheKmsKey.arn}
+            multiAzEnabled: false
+            nodeType: cache.t3.micro
+            numNodeGroups: 1
+            parameterGroupName: ${cacheParameterGroup.name}
+            port: 6379
+            preferredCacheClusterAzs:
+                - ap-south-1b
+                - ap-south-1b
+            replicasPerNodeGroup: 1
+            replicationGroupId: score-poc-service-cache
+            securityGroupIds:
+                - ${cacheSG.id}
+            subnetGroupName: ${cacheSubnetGroup.name}
+            transitEncryptionEnabled: true
+        type: aws:elasticache:ReplicationGroup
+    cacheCredsAccessPolicy:
+        properties:
+            description: Allow EKS pods to access cache creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:ListSecrets
+                          Effect: Allow
+                          Resource: '*'
+                          Sid: ListAllSecrets
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                            - secretsmanager:DescribeSecret
+                            - secretsmanager:ListSecretVersionIds
+                          Effect: Allow
+                          Resource:
+                            - ${cacheCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${cacheKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-cache-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    cacheCredsIrsaAttachment:
+        properties:
+            policyArn: ${cacheCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    cacheCredsSecret:
+        properties:
+            description: score-poc-service Cache creds
+            kmsKeyId: ${cacheKmsKey.arn}
+            name: cache/uat/famapp@score-poc-service
+            tags:
+                Name: score-poc-service-cache-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    cacheCredsSecretVersion:
+        properties:
+            secretId: ${cacheCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${cachePassword.result}
+                    username: famapp
+        type: aws:secretsmanager:SecretVersion
+    cacheKmsAlias:
+        properties:
+            name: alias/score-poc-service-cache-key
+            targetKeyId: ${cacheKmsKey.id}
+        type: aws:kms:Alias
+    cacheKmsKey:
+        properties:
+            tags:
+                Name: score-poc-service-cache-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:kms:Key
+    cacheParameterGroup:
+        properties:
+            description: score-poc-service valkey parameter group
+            family: valkey8
+            name: score-poc-service-cache-paramgroup
+            parameters:
+                - name: cluster-enabled
+                  value: "yes"
+        type: aws:elasticache:ParameterGroup
+    cachePassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    cacheSG:
+        properties:
+            description: Security group for score-poc-service cache
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 6379
+                  protocol: tcp
+                  toPort: 6379
+            ingress:
+                - description: service-access
+                  fromPort: 6379
+                  protocol: tcp
+                  securityGroups:
+                    - ${defaultAppSG.id}
+                  toPort: 6379
+            name: score-poc-service-cache-sg
+            tags:
+                Name: score-poc-service-cache-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    cacheSubnetGroup:
+        properties:
+            name: score-poc-service-cache-subnet-group
+            subnetIds:
+                fn::split:
+                    - ','
+                    - ${privateSubnetIds}
+            tags:
+                Name: score-poc-service-cache-subnet-group
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:elasticache:SubnetGroup
+    db:
+        properties:
+            allocatedStorage: 50
+            applyImmediately: false
+            backupRetentionPeriod: 7
+            backupWindow: 21:30-22:30
+            dbName: score_poc_service
+            dbSubnetGroupName: ${dbSubnetGroup.name}
+            deletionProtection: true
+            engine: postgres
+            engineVersion: "16"
+            identifier: score-poc-service
+            instanceClass: db.t3.micro
+            kmsKeyId: ${dbKmsKey.arn}
+            maxAllocatedStorage: 100
+            multiAz: false
+            parameterGroupName: ${dbParameterGroup.name}
+            password: ${dbRootPassword.result}
+            performanceInsightsEnabled: true
+            skipFinalSnapshot: true
+            storageEncrypted: true
+            storageType: gp3
+            tags:
+                Name: score-poc-service-db
+                business-unit: Product
+                cost-center: score-poc-service
+            username: famapp
+            vpcSecurityGroupIds:
+                - ${dbSG.id}
+        type: aws:rds:Instance
+    dbAppCredsAccessPolicy:
+        properties:
+            description: Allow application pods to access app db creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                          Effect: Allow
+                          Resource:
+                            - ${dbAppCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${dbKmsKey.arn}}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-app-db-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    dbAppCredsIrsaAttachment:
+        properties:
+            policyArn: ${dbAppCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    dbAppCredsSecret:
+        properties:
+            description: score-poc-service App DB creds
+            kmsKeyId: ${dbKmsKey.arn}
+            name: rds/uat/score-poc-service_app@score-poc-service
+            tags:
+                Name: score-poc-service-app-db-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    dbAppCredsSecretVersion:
+        properties:
+            secretId: ${dbAppCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${dbAppPassword.result}
+                    username: score-poc-service_app
+        type: aws:secretsmanager:SecretVersion
+    dbAppPassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    dbKmsAlias:
+        properties:
+            name: alias/score-poc-service-rds-key
+            targetKeyId: ${dbKmsKey.id}
+        type: aws:kms:Alias
+    dbKmsKey:
+        properties:
+            tags:
+                Name: score-poc-service-rds-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:kms:Key
+    dbParameterGroup:
+        properties:
+            family: postgres16
+            name: score-poc-service-db-paramgroup
+            parameters:
+                - name: idle_in_transaction_session_timeout
+                  value: "3600000"
+                - name: log_connections
+                  value: "1"
+                - name: log_min_duration_statement
+                  value: "-1"
+                - name: log_statement
+                  value: ddl
+                - name: statement_timeout
+                  value: "60000"
+            tags:
+                Name: score-poc-service-pg-16
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:rds:ParameterGroup
+    dbRootCredsAccessPolicy:
+        properties:
+            description: Allow application pods to access root db creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                          Effect: Allow
+                          Resource:
+                            - ${dbRootCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${dbKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-root-db-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    dbRootCredsIrsaAttachment:
+        properties:
+            policyArn: ${dbRootCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    dbRootCredsSecret:
+        properties:
+            description: score-poc-service Root DB creds
+            kmsKeyId: ${dbKmsKey.arn}
+            name: rds/uat/famapp@score-poc-service
+            tags:
+                Name: score-poc-service-root-db-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    dbRootCredsSecretVersion:
+        properties:
+            secretId: ${dbRootCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${dbRootPassword.result}
+                    username: famapp
+        type: aws:secretsmanager:SecretVersion
+    dbRootPassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    dbSG:
+        properties:
+            description: Security group for score-poc-service db
+            egress: []
+            ingress:
+                - description: service-access
+                  fromPort: 5432
+                  protocol: tcp
+                  securityGroups:
+                    - ${defaultAppSG.id}
+                  toPort: 5432
+            name: score-poc-service-rds-sg
+            tags:
+                Name: score-poc-service-rds-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    dbSubnetGroup:
+        properties:
+            name: score-poc-service-subnet-group
+            subnetIds:
+                fn::split:
+                    - ','
+                    - ${privateSubnetIds}
+            tags:
+                Name: score-poc-service-subnet-group
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:rds:SubnetGroup
+    defaultAppSG:
+        properties:
+            description: Security group for score-poc-service app
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 0
+                  protocol: "-1"
+                  toPort: 0
+            ingress:
+                - description: HTTP server
+                  fromPort: 4000
+                  protocol: tcp
+                  securityGroups:
+                    - ${albSg}
+                  toPort: 4009
+            name: score-poc-service-app-sg
+            tags:
+                Name: score-poc-service-app-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    defaultEcrRepo:
+        properties:
+            imageScanningConfiguration:
+                scanOnPush: true
+            imageTagMutability: MUTABLE
+            name: score-poc-service
+            tags:
+                Name: score-poc-service-app-repo
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:ecr:Repository
+    defaultIrsaRole:
+        properties:
+            assumeRolePolicy:
+                fn::toJSON:
+                    Statement:
+                        - Action: sts:AssumeRoleWithWebIdentity
+                          Condition:
+                            StringEquals:
+                                ${oidcProviderUrl}:aud: sts.amazonaws.com
+                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
+                          Effect: Allow
+                          Principal:
+                            Federated: ${oidcProviderArn}
+                    Version: "2012-10-17"
+            name: score-poc-service-role
+            tags:
+                Name: score-poc-service-irsa-role
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Role
+    mskCredsAccessPolicy:
+        properties:
+            description: Allow EKS pods to access score-poc-service MSK creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:ListSecrets
+                          Effect: Allow
+                          Resource: '*'
+                          Sid: ListAllSecrets
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                            - secretsmanager:DescribeSecret
+                            - secretsmanager:ListSecretVersionIds
+                          Effect: Allow
+                          Resource:
+                            - ${mskCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${mskKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-msk-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    mskCredsIrsaAttachment:
+        properties:
+            policyArn: ${mskCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    mskCredsSecret:
+        properties:
+            description: score-poc-service credentials for MSK cluster
+            kmsKeyId: ${mskKmsKey.id}
+            name: AmazonMSK_score-poc-service-app
+            tags:
+                Name: score-poc-service-msk-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    mskCredsSecretVersion:
+        properties:
+            secretId: ${mskCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${mskPassword.result}
+                    username: score-poc-service
+        type: aws:secretsmanager:SecretVersion
+    mskKmsAlias:
+        properties:
+            name: alias/score-poc-service-msk-key
+            targetKeyId: ${mskKmsKey.id}
+        type: aws:kms:Alias
+    mskKmsKey:
+        properties:
+            description: KMS key for score-poc-service MSK credentials encryption
+            tags:
+                Name: score-poc-service-msk-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:kms:Key
+    mskPassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    mskScramAssociation:
+        properties:
+            clusterArn: ${mskClusterArn}
+            secretArnLists:
+                - ${mskCredsSecret.arn}
+        type: aws:msk:ScramSecretAssociation
+    mskSgIngressRule:
+        properties:
+            description: score-poc-service app access to MSK
+            fromPort: 9092
+            protocol: tcp
+            securityGroupId: ${mskSgId}
+            sourceSecurityGroupId: ${defaultAppSG.id}
+            toPort: 9098
+            type: ingress
+        type: aws:ec2:SecurityGroupRule
+outputs:
+    appSgId: ${defaultAppSG.id}
+    cacheHost: ${cache.configurationEndpointAddress}
+    dbName: ${db.dbName}
+    ecrRepoUrl: ${defaultEcrRepo.repositoryUrl}
+    host: ${db.address}
+    irsaRoleArn: ${defaultIrsaRole.arn}
+    irsaRoleName: ${defaultIrsaRole.name}
+    mskSecretArn: ${mskCredsSecret.arn}
+    mskUsername: score-poc-service
