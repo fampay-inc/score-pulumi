@@ -4,7 +4,7 @@
 
 ## Architecture Diagram
 
-🎨 **[Architecture Diagram](https://excalidraw.com/#json=pFgZMbN3_eyQE45NoKOUN,Tp50y0Rlmq1lBsiz938Idw)**
+🎨 **[Architecture Diagram](https://excalidraw.com/#json=HQg3gebmqMchaiH2CaUmw,nCoNLwYS1OHoeFnA3n1_RQ)**
 
 ---
 
@@ -138,6 +138,7 @@
 | `{{ .ResourcePrefix }}CredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access secrets |
 | `{{ .ResourcePrefix }}CredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach policy to IRSA role |
 | `{{ .ResourcePrefix }}ScramAssociation` | `aws:msk:ScramSecretAssociation` | Associate secret with MSK cluster |
+| `{{ .ResourcePrefix }}SgIngressRule` | `aws:ec2:SecurityGroupRule` | Allow ingress from App SG to MSK SG (ports 9092-9098) |
 
 **Score Parameters (Optional):**
 | Name | Description | Default |
