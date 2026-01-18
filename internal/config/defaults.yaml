@@ -7,6 +7,8 @@ uat:
   albSg: "sg-0aeeb3b5d5b46e424"
   k8sNamespace: "{{ .Env }}-{{ .ServiceName }}"
   k8sServiceAccount: "{{ .ServiceName }}-service-account"
+  mskClusterArn: "arn:aws:kafka:ap-south-1:661238243294:cluster/eng-msk-kraft/e4784f5d-c491-41bf-b78e-a88656d1708c-2"
+  mskSgId: "sg-04842cd676989bf0d"
 
 prod-fmpy:
   aws:region: "ap-south-1"

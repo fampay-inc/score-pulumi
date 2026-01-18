@@ -1,0 +1,129 @@
+# AWS MSK Provisioner for score-pulumi
+# Generates Pulumi YAML resources for MSK SASL/SCRAM credentials and association with existing MSK cluster
+
+- uri: template://default-provisioners/aws-msk
+  type: msk
+  description: Provisions MSK SASL/SCRAM credentials stored in Secrets Manager and associates them with an existing MSK cluster.
+
+  # Configuration variables that must be provided via Pulumi config
+  config_schema:
+    - name: mskClusterArn
+      type: string
+    - name: mskSgId
+      type: string
+
+  # Pulumi resources to generate
+  resources: |
+    # MSK KMS Key for encryption at rest
+    {{ .ResourcePrefix }}KmsKey:
+      type: aws:kms:Key
+      properties:
+        description: KMS key for {{ .ServiceName }} MSK credentials encryption
+        tags:
+          Name: {{ .ServiceName }}-msk-kms-key
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    {{ .ResourcePrefix }}KmsAlias:
+      type: aws:kms:Alias
+      properties:
+        name: alias/{{ .ServiceName }}-msk-key
+        targetKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+
+    # MSK Password
+    {{ .ResourcePrefix }}Password:
+      type: random:RandomPassword
+      properties:
+        length: 16
+        special: false
+
+    # MSK Credentials Secret
+    {{ .ResourcePrefix }}CredsSecret:
+      type: aws:secretsmanager:Secret
+      properties:
+        name: AmazonMSK_{{ .ServiceName }}-app
+        kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+        description: {{ .ServiceName }} credentials for MSK cluster
+        tags:
+          Name: {{ .ServiceName }}-msk-secret
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # MSK Credentials Secret Version
+    {{ .ResourcePrefix }}CredsSecretVersion:
+      type: aws:secretsmanager:SecretVersion
+      properties:
+        secretId: ${{"{"}}{{ .ResourcePrefix }}CredsSecret.id{{"}"}}
+        secretString:
+          fn::toJSON:
+            username: {{ .Params.username | default (printf "%s" .ServiceName) }}
+            password: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
+
+    # MSK Credentials Access Policy
+    {{ .ResourcePrefix }}CredsAccessPolicy:
+      type: aws:iam:Policy
+      properties:
+        description: Allow EKS pods to access {{ .ServiceName }} MSK creds from secrets manager
+        policy:
+          fn::toJSON:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListAllSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:ListSecrets
+                Resource: "*"
+              - Sid: ReadSpecificSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                  - secretsmanager:DescribeSecret
+                  - secretsmanager:ListSecretVersionIds
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
+        tags:
+          Name: {{ .ServiceName }}-msk-creds-access
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+
+    # Attach MSK Creds Policy to IRSA Role
+    {{ .ResourcePrefix }}CredsIrsaAttachment:
+      type: aws:iam:RolePolicyAttachment
+      properties:
+        role: {{ .Config.irsaRoleName }}
+        policyArn: ${{"{"}}{{ .ResourcePrefix }}CredsAccessPolicy.arn{{"}"}}
+
+    # MSK SCRAM Secret Association
+    {{ .ResourcePrefix }}ScramAssociation:
+      type: aws:msk:ScramSecretAssociation
+      properties:
+        clusterArn: ${mskClusterArn}
+        secretArnList:
+          - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+
+    # Add ingress rule to MSK SG to whitelist app SG on Kafka ports
+    {{ .ResourcePrefix }}SgIngressRule:
+      type: aws:ec2:SecurityGroupRule
+      properties:
+        type: ingress
+        securityGroupId: ${mskSgId}
+        sourceSecurityGroupId: {{ .Config.appSgId }}
+        fromPort: 9092
+        toPort: 9098
+        protocol: tcp
+        description: "{{ .ServiceName }} app access to MSK"
+
+  # Outputs that can be referenced by the workload
+  outputs: |
+    mskSecretArn: ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+    mskUsername: {{ .Params.username | default (printf "%s" .ServiceName) }}
+
+  expected_outputs:
+    - mskSecretArn
+    - mskUsername

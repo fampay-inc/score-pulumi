@@ -53,11 +53,18 @@
           fn::toJSON:
             Version: "2012-10-17"
             Statement:
-              - Effect: Allow
+              - Sid: ReadSpecificSecrets
+                Effect: Allow
                 Action:
                   - secretsmanager:GetSecretValue
                 Resource:
                   - ${{"{"}}{{ .ResourcePrefix }}RootCredsSecret.arn{{"}"}}
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         tags:
           Name: {{ .ServiceName }}-root-db-creds-access
           cost-center: {{ .ServiceName }}
@@ -191,7 +198,7 @@
         secretId: ${{"{"}}{{ .ResourcePrefix }}AppCredsSecret.id{{"}"}}
         secretString:
           fn::toJSON:
-            username: {{ .ServiceName }}App
+            username: {{ .ServiceName }}_app
             password: ${{"{"}}{{ .ResourcePrefix }}AppPassword.result{{"}"}}
 
     # App Database Credentials Access Policy
@@ -203,11 +210,18 @@
           fn::toJSON:
             Version: "2012-10-17"
             Statement:
-              - Effect: Allow
+              - Sid: ReadSpecificSecrets
+                Effect: Allow
                 Action:
                   - secretsmanager:GetSecretValue
                 Resource:
                   - ${{"{"}}{{ .ResourcePrefix }}AppCredsSecret.arn{{"}"}}
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}}
         tags:
           Name: {{ .ServiceName }}-app-db-creds-access
           cost-center: {{ .ServiceName }}

@@ -15,6 +15,7 @@
 | [Default](#default-provisioner) | `default` | AWS | IRSA Role, App Security Group, ECR Repository |
 | [Cache](#cache-provisioner) | `cache` | AWS | ElastiCache Valkey cluster with secrets management |
 | [RDS](#rds-provisioner) | `postgres` | AWS | RDS PostgreSQL instance with secrets management |
+| [MSK](#msk-provisioner) | `msk` | AWS | MSK SASL/SCRAM credentials with secrets management |
 
 ---
 
@@ -119,9 +120,42 @@
 
 ---
 
+### MSK Provisioner
+
+**File**: [`msk.provisioners.yaml`](internal/command/provisioners/aws/msk.provisioners.yaml)  
+**Type**: `msk`  
+**Purpose**: Provisions MSK SASL/SCRAM credentials stored in Secrets Manager and associates them with an existing MSK cluster.
+
+> **Note**: This provisioner does not create a new MSK cluster. It creates the authentication resources needed to connect to an existing shared MSK cluster.
+
+| Resource | AWS Type | Purpose |
+|----------|----------|---------|
+| `{{ .ResourcePrefix }}KmsKey` | `aws:kms:Key` | Encryption key for secrets at rest |
+| `{{ .ResourcePrefix }}KmsAlias` | `aws:kms:Alias` | Alias for the KMS key |
+| `{{ .ResourcePrefix }}Password` | `random:RandomPassword` | Random password for MSK user |
+| `{{ .ResourcePrefix }}CredsSecret` | `aws:secretsmanager:Secret` | Store MSK credentials |
+| `{{ .ResourcePrefix }}CredsSecretVersion` | `aws:secretsmanager:SecretVersion` | Credential values (username/password) |
+| `{{ .ResourcePrefix }}CredsAccessPolicy` | `aws:iam:Policy` | Allow EKS pods to access secrets |
+| `{{ .ResourcePrefix }}CredsIrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach policy to IRSA role |
+| `{{ .ResourcePrefix }}ScramAssociation` | `aws:msk:ScramSecretAssociation` | Associate secret with MSK cluster |
+
+**Score Parameters (Optional):**
+| Name | Description | Default |
+|------|-------------|---------|
+| `username` | MSK SASL/SCRAM username | `{serviceName}MskUser` |
+
+**Config Required**:
+- `mskClusterArn` - ARN of the existing MSK cluster
+- `irsaRoleName` - IRSA role name (from default provisioner)
+
+**Outputs**: `mskSecretArn`, `mskUsername`
+
+---
+
 ## Adding New Provisioners
 
 1. Create a new `.provisioners.yaml` file in the appropriate cloud folder (e.g., `provisioners/aws/`)
 2. Follow the existing provisioner structure with `uri`, `type`, `config_schema`, `resources`, `outputs`, and `expected_outputs`
 3. Update this document with the new provisioner details
 4. Run `go build` - the file will be automatically embedded via `embed.FS`
+

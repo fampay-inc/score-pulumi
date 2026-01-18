@@ -65,6 +65,12 @@
                   - secretsmanager:ListSecretVersionIds
                 Resource:
                   - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         tags:
           Name: {{ .ServiceName }}-cache-creds-access
           cost-center: {{ .ServiceName }}
@@ -165,6 +171,7 @@
         authToken: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
         transitEncryptionEnabled: {{ .Params.transitEncryptionEnabled | default true }}
         atRestEncryptionEnabled: {{ .Params.atRestEncryptionEnabled | default true }}
+        kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
 
   # Outputs that can be referenced by the workload
   outputs: |
