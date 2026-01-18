@@ -28,4 +28,4 @@ run:
 	go build -o score-pulumi ./cmd
 	go test ./...
 	./score-pulumi init --no-sample
-	./score-pulumi generate testdata/score.yaml
+	./score-pulumi generate testdata/input/score.yaml

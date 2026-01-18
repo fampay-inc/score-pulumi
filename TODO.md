@@ -1,0 +1,13 @@
+- score.yaml to have all the desired values for type rds and cache (minimal required only)
+    - Default
+        - Application Ports in SG
+    - RDS
+        - instanceClass
+        - engineVersion
+        - allocatedStorage
+    - Cache
+        - nodeType
+- Add conditional support for all the optional parameters
+- Test with final pulumi up and destroy in UAT
+- Add other provisioners
+- Test Cases

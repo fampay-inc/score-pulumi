@@ -1,0 +1,224 @@
+name: score-poc-service
+runtime: yaml
+description: score-poc-service resources
+variables:
+    serviceName: score-poc-service
+    tags:
+        Name: ${serviceName}
+        business-unit: Product
+        cost-center: ${serviceName}
+config:
+    albSg:
+        type: string
+    k8sNamespace:
+        type: string
+    k8sServiceAccount:
+        type: string
+    oidcProviderArn:
+        type: string
+    oidcProviderUrl:
+        type: string
+    privateSubnetIds:
+        type: string
+    vpcId:
+        type: string
+resources:
+    cache:
+        properties:
+            atRestEncryptionEnabled: true
+            authToken: ${cachePassword.result}
+            automaticFailoverEnabled: true
+            clusterMode: enabled
+            description: score-poc-service valkey cluster
+            engine: valkey
+            kmsKeyId: ${cacheKmsKey.arn}
+            multiAzEnabled: false
+            nodeType: cache.t4g.micro
+            numNodeGroups: 1
+            parameterGroupName: ${cacheParameterGroup.name}
+            port: 6379
+            preferredCacheClusterAzs:
+                - ap-south-1b
+                - ap-south-1b
+            replicasPerNodeGroup: 1
+            replicationGroupId: score-poc-service-cache
+            securityGroupIds:
+                - ${cacheSG.id}
+            subnetGroupName: ${cacheSubnetGroup.name}
+            transitEncryptionEnabled: true
+        type: aws:elasticache:ReplicationGroup
+    cacheCredsAccessPolicy:
+        properties:
+            description: Allow EKS pods to access cache creds from secrets manager
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - secretsmanager:ListSecrets
+                          Effect: Allow
+                          Resource: '*'
+                          Sid: ListAllSecrets
+                        - Action:
+                            - secretsmanager:GetSecretValue
+                            - secretsmanager:DescribeSecret
+                            - secretsmanager:ListSecretVersionIds
+                          Effect: Allow
+                          Resource:
+                            - ${cacheCredsSecret.arn}
+                          Sid: ReadSpecificSecrets
+                        - Action:
+                            - kms:Decrypt
+                          Effect: Allow
+                          Resource:
+                            - ${cacheKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-cache-creds-access
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Policy
+    cacheCredsIrsaAttachment:
+        properties:
+            policyArn: ${cacheCredsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    cacheCredsSecret:
+        properties:
+            description: score-poc-service Cache creds
+            kmsKeyId: ${cacheKmsKey.arn}
+            name: cache/uat/famapp@score-poc-service
+            tags:
+                Name: score-poc-service-cache-secret
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:secretsmanager:Secret
+    cacheCredsSecretVersion:
+        properties:
+            secretId: ${cacheCredsSecret.id}
+            secretString:
+                fn::toJSON:
+                    password: ${cachePassword.result}
+                    username: famapp
+        type: aws:secretsmanager:SecretVersion
+    cacheKmsAlias:
+        properties:
+            name: alias/score-poc-service-cache-key
+            targetKeyId: ${cacheKmsKey.id}
+        type: aws:kms:Alias
+    cacheKmsKey:
+        properties:
+            tags:
+                Name: score-poc-service-cache-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:kms:Key
+    cacheParameterGroup:
+        properties:
+            description: score-poc-service valkey parameter group
+            family: valkey8
+            name: score-poc-service-cache-paramgroup
+            parameters:
+                - name: cluster-enabled
+                  value: "yes"
+        type: aws:elasticache:ParameterGroup
+    cachePassword:
+        properties:
+            length: 16
+            special: false
+        type: random:RandomPassword
+    cacheSG:
+        properties:
+            description: Security group for score-poc-service cache
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 6379
+                  protocol: tcp
+                  toPort: 6379
+            ingress:
+                - description: service-access
+                  fromPort: 6379
+                  protocol: tcp
+                  securityGroups:
+                    - ${defaultAppSG.id}
+                  toPort: 6379
+            name: score-poc-service-cache-sg
+            tags:
+                Name: score-poc-service-cache-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    cacheSubnetGroup:
+        properties:
+            name: score-poc-service-cache-subnet-group
+            subnetIds:
+                fn::split:
+                    - ','
+                    - ${privateSubnetIds}
+            tags:
+                Name: score-poc-service-cache-subnet-group
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:elasticache:SubnetGroup
+    defaultAppSG:
+        properties:
+            description: Security group for score-poc-service app
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 0
+                  protocol: "-1"
+                  toPort: 0
+            ingress:
+                - description: HTTP server
+                  fromPort: 4000
+                  protocol: tcp
+                  securityGroups:
+                    - ${albSg}
+                  toPort: 4009
+            name: score-poc-service-app-sg
+            tags:
+                Name: score-poc-service-app-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    defaultEcrRepo:
+        properties:
+            imageScanningConfiguration:
+                scanOnPush: true
+            imageTagMutability: MUTABLE
+            name: score-poc-service
+            tags:
+                Name: score-poc-service-app-repo
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:ecr:Repository
+    defaultIrsaRole:
+        properties:
+            assumeRolePolicy:
+                fn::toJSON:
+                    Statement:
+                        - Action: sts:AssumeRoleWithWebIdentity
+                          Condition:
+                            StringEquals:
+                                ${oidcProviderUrl}:aud: sts.amazonaws.com
+                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
+                          Effect: Allow
+                          Principal:
+                            Federated: ${oidcProviderArn}
+                    Version: "2012-10-17"
+            name: score-poc-service-role
+            tags:
+                Name: score-poc-service-irsa-role
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Role
+outputs:
+    appSgId: ${defaultAppSG.id}
+    cacheHost: ${cache.configurationEndpointAddress}
+    ecrRepoUrl: ${defaultEcrRepo.repositoryUrl}
+    irsaRoleArn: ${defaultIrsaRole.arn}
+    irsaRoleName: ${defaultIrsaRole.name}
