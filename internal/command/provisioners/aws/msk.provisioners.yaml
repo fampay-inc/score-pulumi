@@ -104,7 +104,7 @@
       type: aws:msk:ScramSecretAssociation
       properties:
         clusterArn: ${mskClusterArn}
-        secretArnList:
+        secretArnLists:
           - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
 
     # Add ingress rule to MSK SG to whitelist app SG on Kafka ports

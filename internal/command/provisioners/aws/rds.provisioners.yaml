@@ -88,6 +88,7 @@
     {{ .ResourcePrefix }}SG:
       type: aws:ec2:SecurityGroup
       properties:
+        name: {{ .ServiceName }}-rds-sg
         description: Security group for {{ .ServiceName }} db
         vpcId: ${vpcId}
         ingress:

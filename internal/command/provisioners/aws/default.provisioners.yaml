@@ -46,6 +46,7 @@
     {{ .ResourcePrefix }}AppSG:
       type: aws:ec2:SecurityGroup
       properties:
+        name: {{ .ServiceName }}-app-sg
         description: Security group for {{ .ServiceName }} app
         vpcId: ${vpcId}
         ingress:

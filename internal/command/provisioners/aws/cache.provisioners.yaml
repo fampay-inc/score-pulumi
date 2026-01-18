@@ -101,6 +101,7 @@
     {{ .ResourcePrefix }}SG:
       type: aws:ec2:SecurityGroup
       properties:
+        name: {{ .ServiceName }}-cache-sg
         description: Security group for {{ .ServiceName }} cache
         vpcId: ${vpcId}
         ingress:
