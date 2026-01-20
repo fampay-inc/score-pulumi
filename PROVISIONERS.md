@@ -144,6 +144,7 @@
 | Name | Description | Default |
 |------|-------------|---------|
 | `username` | MSK SASL/SCRAM username | `{serviceName}MskUser` |
+| `topics` | List of topics to create (name, partitions, replicationFactor, config) | `[]` |
 
 **Config Required**:
 - `mskClusterArn` - ARN of the existing MSK cluster

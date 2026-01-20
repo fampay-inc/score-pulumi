@@ -66,6 +66,12 @@ func Convert(ctx *ConvertContext) (*Project, error) {
 
 	// Add standard variables
 	project.Variables["serviceName"] = ctx.ServiceName
+	project.Variables["accountId"] = map[string]interface{}{
+		"fn::invoke": map[string]interface{}{
+			"function": "aws:getCallerIdentity",
+			"return":   "accountId",
+		},
+	}
 	project.Variables["tags"] = map[string]interface{}{
 		"Name":          "${serviceName}",
 		"cost-center":   "${serviceName}",

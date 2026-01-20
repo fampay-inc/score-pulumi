@@ -43,6 +43,7 @@
       properties:
         name: AmazonMSK_{{ .ServiceName }}-app
         kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+        recoveryWindowInDays: 0
         description: {{ .ServiceName }} credentials for MSK cluster
         tags:
           Name: {{ .ServiceName }}-msk-secret
@@ -106,6 +107,55 @@
         clusterArn: ${mskClusterArn}
         secretArnLists:
           - ${{"{"}}{{ .ResourcePrefix }}CredsSecret.arn{{"}"}}
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}CredsSecretVersion{{"}"}}
+
+    # Kafka Provider
+    # Depends on ScramSecretAssociation to ensure auth is ready
+    {{ .ResourcePrefix }}KafkaProvider:
+      type: pulumi:providers:kafka
+      properties:
+        bootstrapServers:
+          fn::split:
+            - ","
+            - fn::invoke:
+                function: aws:msk:getBootstrapBrokers
+                arguments:
+                  clusterArn: ${mskClusterArn}
+                return: bootstrapBrokersSaslScram
+        saslMechanism: scram-sha512
+        saslUsername: {{ .Params.username | default (printf "%s" .ServiceName) }}
+        saslPassword: ${{"{"}}{{ .ResourcePrefix }}Password.result{{"}"}}
+        tlsEnabled: true
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}ScramAssociationWait{{"}"}}
+
+    # Wait for MSK SCRAM credential propagation
+    # MSK takes 30-60+ seconds to propagate SASL/SCRAM credentials after association
+    {{ .ResourcePrefix }}ScramAssociationWait:
+      type: time:index:Sleep
+      properties:
+        createDuration: 300s
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}ScramAssociation{{"}"}}
+
+    # Topics
+    {{ range .Params.topics }}
+    {{ $.ResourcePrefix }}Topic_{{ .name }}:
+      type: kafka:index:Topic
+      properties:
+        name: {{ .name }}
+        partitions: {{ .partitions | default 3 }}
+        replicationFactor: {{ .replicationFactor | default 2 }}
+        config: {{ .config | toJson }}
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}KafkaProvider{{"}"}}
+        dependsOn:
+          - ${{"{"}}{{ $.ResourcePrefix }}SgIngressRule{{"}"}}
+    {{ end }}
 
     # Add ingress rule to MSK SG to whitelist app SG on Kafka ports
     {{ .ResourcePrefix }}SgIngressRule:
