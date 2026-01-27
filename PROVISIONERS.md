@@ -16,6 +16,7 @@
 | [Cache](#cache-provisioner) | `cache` | AWS | ElastiCache Valkey cluster with secrets management |
 | [RDS](#rds-provisioner) | `postgres` | AWS | RDS PostgreSQL instance with secrets management |
 | [MSK](#msk-provisioner) | `msk` | AWS | MSK SASL/SCRAM credentials with secrets management |
+| [Sentry](#sentry-provisioner) | `sentry` | AWS | Sentry project with DSN key for error tracking |
 
 ---
 
@@ -151,6 +152,28 @@
 - `irsaRoleName` - IRSA role name (from default provisioner)
 
 **Outputs**: `mskSecretArn`, `mskUsername`
+
+---
+
+### Sentry Provisioner
+
+**File**: [`sentry.provisioners.yaml`](internal/command/provisioners/aws/sentry.provisioners.yaml)  
+**Type**: `sentry`  
+**Purpose**: Provisions a Sentry project with DSN key for error tracking.
+
+| Resource | AWS Type | Purpose |
+|----------|----------|---------|
+| `{{ .ResourcePrefix }}SentryProvider` | `pulumi:providers:sentry` | Sentry Provider for self-hosted instance |
+| `{{ .ResourcePrefix }}Project` | `sentry:SentryProject` | Sentry Project |
+| `{{ .ResourcePrefix }}Key` | `sentry:SentryKey` | Sentry DSN Key |
+
+**Config Required**:
+- `sentryBaseUrl` - Sentry Base URL
+- `sentryOrg` - Sentry Organization Slug
+- `sentryTeam` - Sentry Team Slug
+- `sentryToken` - Sentry Auth Token
+
+**Outputs**: `sentryProjectSlug`, `sentryDsn`
 
 ---
 
