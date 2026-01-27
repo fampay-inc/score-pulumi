@@ -1,0 +1,58 @@
+# AWS Sentry Provisioner for score-pulumi
+# Generates Pulumi YAML resources for Sentry project and DSN key
+
+- uri: template://default-provisioners/aws-sentry
+  type: sentry
+  description: Provisions a Sentry project with DSN key for error tracking.
+
+  # Configuration variables that must be provided via Pulumi config or defaults.yaml
+  config_schema:
+    - name: sentryBaseUrl
+      type: string
+    - name: sentryOrg
+      type: string
+    - name: sentryTeam
+      type: string
+    - name: sentryToken
+      type: string
+
+  # Pulumi resources to generate
+  resources: |
+    # Sentry Provider for self-hosted instance
+    {{ .ResourcePrefix }}SentryProvider:
+      type: pulumi:providers:sentry
+      properties:
+        baseUrl: ${sentryBaseUrl}
+        token: ${sentryToken}
+
+    # Sentry Project
+    {{ .ResourcePrefix }}Project:
+      type: sentry:SentryProject
+      properties:
+        organization: ${sentryOrg}
+        teams:
+          - ${sentryTeam}
+        name: {{ .Params.name | default .ServiceName }}
+        slug: {{ .Params.name | default .ServiceName }}
+        platform: {{ .Params.platform | default "other" }}
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}SentryProvider{{"}"}}
+
+    # Sentry DSN Key
+    {{ .ResourcePrefix }}Key:
+      type: sentry:SentryKey
+      properties:
+        organization: ${sentryOrg}
+        project: ${{"{"}}{{ .ResourcePrefix }}Project.slug{{"}"}}
+        name: {{ .ServiceName }}-default-key
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}SentryProvider{{"}"}}
+
+  # Outputs that can be referenced by the workload
+  outputs: |
+    sentryProjectSlug: ${{"{"}}{{ .ResourcePrefix }}Project.slug{{"}"}}
+    sentryDsn: ${{"{"}}{{ .ResourcePrefix }}Key.dsnPublic{{"}"}}
+
+  expected_outputs:
+    - sentryProjectSlug
+    - sentryDsn

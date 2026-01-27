@@ -2,6 +2,10 @@ name: score-poc-service
 runtime: yaml
 description: score-poc-service resources
 variables:
+    accountId:
+        fn::invoke:
+            function: aws:getCallerIdentity
+            return: accountId
     serviceName: score-poc-service
     tags:
         Name: ${serviceName}
@@ -398,18 +402,25 @@ resources:
         type: aws:ecr:Repository
     defaultIrsaRole:
         properties:
-            assumeRolePolicy:
-                fn::toJSON:
-                    Statement:
-                        - Action: sts:AssumeRoleWithWebIdentity
-                          Condition:
-                            StringEquals:
-                                ${oidcProviderUrl}:aud: sts.amazonaws.com
-                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
-                          Effect: Allow
-                          Principal:
-                            Federated: ${oidcProviderArn}
-                    Version: "2012-10-17"
+            assumeRolePolicy: |
+                {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Principal": {
+                        "Federated": "${oidcProviderArn}"
+                      },
+                      "Action": "sts:AssumeRoleWithWebIdentity",
+                      "Condition": {
+                        "StringEquals": {
+                          "${oidcProviderUrl}:aud": "sts.amazonaws.com",
+                          "${oidcProviderUrl}:sub": "system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}"
+                        }
+                      }
+                    }
+                  ]
+                }
             name: score-poc-service-role
             tags:
                 Name: score-poc-service-irsa-role
@@ -457,6 +468,7 @@ resources:
             description: score-poc-service credentials for MSK cluster
             kmsKeyId: ${mskKmsKey.id}
             name: AmazonMSK_score-poc-service-app
+            recoveryWindowInDays: 0
             tags:
                 Name: score-poc-service-msk-secret
                 business-unit: Product
@@ -470,6 +482,24 @@ resources:
                     password: ${mskPassword.result}
                     username: score-poc-service
         type: aws:secretsmanager:SecretVersion
+    mskKafkaProvider:
+        options:
+            dependsOn:
+                - ${mskScramAssociationWait}
+        properties:
+            bootstrapServers:
+                fn::split:
+                    - ','
+                    - fn::invoke:
+                        arguments:
+                            clusterArn: ${mskClusterArn}
+                        function: aws:msk:getBootstrapBrokers
+                        return: bootstrapBrokersSaslScram
+            saslMechanism: scram-sha512
+            saslPassword: ${mskPassword.result}
+            saslUsername: score-poc-service
+            tlsEnabled: true
+        type: pulumi:providers:kafka
     mskKmsAlias:
         properties:
             name: alias/score-poc-service-msk-key
@@ -489,11 +519,21 @@ resources:
             special: false
         type: random:RandomPassword
     mskScramAssociation:
+        options:
+            dependsOn:
+                - ${mskCredsSecretVersion}
         properties:
             clusterArn: ${mskClusterArn}
             secretArnLists:
                 - ${mskCredsSecret.arn}
         type: aws:msk:ScramSecretAssociation
+    mskScramAssociationWait:
+        options:
+            dependsOn:
+                - ${mskScramAssociation}
+        properties:
+            createDuration: 300s
+        type: time:index:Sleep
     mskSgIngressRule:
         properties:
             description: score-poc-service app access to MSK

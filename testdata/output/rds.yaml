@@ -2,6 +2,10 @@ name: score-poc-service
 runtime: yaml
 description: score-poc-service resources
 variables:
+    accountId:
+        fn::invoke:
+            function: aws:getCallerIdentity
+            return: accountId
     serviceName: score-poc-service
     tags:
         Name: ${serviceName}
@@ -255,18 +259,25 @@ resources:
         type: aws:ecr:Repository
     defaultIrsaRole:
         properties:
-            assumeRolePolicy:
-                fn::toJSON:
-                    Statement:
-                        - Action: sts:AssumeRoleWithWebIdentity
-                          Condition:
-                            StringEquals:
-                                ${oidcProviderUrl}:aud: sts.amazonaws.com
-                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
-                          Effect: Allow
-                          Principal:
-                            Federated: ${oidcProviderArn}
-                    Version: "2012-10-17"
+            assumeRolePolicy: |
+                {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Principal": {
+                        "Federated": "${oidcProviderArn}"
+                      },
+                      "Action": "sts:AssumeRoleWithWebIdentity",
+                      "Condition": {
+                        "StringEquals": {
+                          "${oidcProviderUrl}:aud": "sts.amazonaws.com",
+                          "${oidcProviderUrl}:sub": "system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}"
+                        }
+                      }
+                    }
+                  ]
+                }
             name: score-poc-service-role
             tags:
                 Name: score-poc-service-irsa-role

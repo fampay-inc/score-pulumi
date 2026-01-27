@@ -28,3 +28,8 @@ resources:
       nodeType: cache.t3.micro
   msk:
     type: msk
+  sentry:
+    type: sentry
+    params:
+      name: "score-pulumi-sentry"
+      platform: "go"

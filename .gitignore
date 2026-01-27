@@ -6,3 +6,9 @@ score-pulumi
 
 # Pulumi files
 Pulumi.*
+
+# Integration test files
+*.actual
+
+# Todo files
+TODO.md

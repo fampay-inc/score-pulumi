@@ -25,18 +25,25 @@
       type: aws:iam:Role
       properties:
         name: {{ .ServiceName }}-role
-        assumeRolePolicy:
-          fn::toJSON:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Principal:
-                  Federated: ${oidcProviderArn}
-                Action: sts:AssumeRoleWithWebIdentity
-                Condition:
-                  StringEquals:
-                    "${oidcProviderUrl}:aud": sts.amazonaws.com
+        assumeRolePolicy: |
+          {
+            "Version": "2012-10-17",
+            "Statement": [
+              {
+                "Effect": "Allow",
+                "Principal": {
+                  "Federated": "${oidcProviderArn}"
+                },
+                "Action": "sts:AssumeRoleWithWebIdentity",
+                "Condition": {
+                  "StringEquals": {
+                    "${oidcProviderUrl}:aud": "sts.amazonaws.com",
                     "${oidcProviderUrl}:sub": "system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}"
+                  }
+                }
+              }
+            ]
+          }
         tags:
           Name: {{ .ServiceName }}-irsa-role
           cost-center: {{ .ServiceName }}
