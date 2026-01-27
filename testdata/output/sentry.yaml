@@ -1,0 +1,127 @@
+name: score-poc-service
+runtime: yaml
+description: score-poc-service resources
+variables:
+    accountId:
+        fn::invoke:
+            function: aws:getCallerIdentity
+            return: accountId
+    serviceName: score-poc-service
+    tags:
+        Name: ${serviceName}
+        business-unit: Product
+        cost-center: ${serviceName}
+config:
+    albSg:
+        type: string
+    k8sNamespace:
+        type: string
+    k8sServiceAccount:
+        type: string
+    oidcProviderArn:
+        type: string
+    oidcProviderUrl:
+        type: string
+    sentryBaseUrl:
+        type: string
+    sentryOrg:
+        type: string
+    sentryTeam:
+        type: string
+    sentryToken:
+        type: string
+    vpcId:
+        type: string
+resources:
+    defaultAppSG:
+        properties:
+            description: Security group for score-poc-service app
+            egress:
+                - cidrBlocks:
+                    - 0.0.0.0/0
+                  fromPort: 0
+                  protocol: "-1"
+                  toPort: 0
+            ingress:
+                - description: HTTP server
+                  fromPort: 4000
+                  protocol: tcp
+                  securityGroups:
+                    - ${albSg}
+                  toPort: 4009
+            name: score-poc-service-app-sg
+            tags:
+                Name: score-poc-service-app-sg
+                business-unit: Product
+                cost-center: score-poc-service
+            vpcId: ${vpcId}
+        type: aws:ec2:SecurityGroup
+    defaultEcrRepo:
+        properties:
+            imageScanningConfiguration:
+                scanOnPush: true
+            imageTagMutability: MUTABLE
+            name: score-poc-service
+            tags:
+                Name: score-poc-service-app-repo
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:ecr:Repository
+    defaultIrsaRole:
+        properties:
+            assumeRolePolicy: |
+                {
+                  "Version": "2012-10-17",
+                  "Statement": [
+                    {
+                      "Effect": "Allow",
+                      "Principal": {
+                        "Federated": "${oidcProviderArn}"
+                      },
+                      "Action": "sts:AssumeRoleWithWebIdentity",
+                      "Condition": {
+                        "StringEquals": {
+                          "${oidcProviderUrl}:aud": "sts.amazonaws.com",
+                          "${oidcProviderUrl}:sub": "system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}"
+                        }
+                      }
+                    }
+                  ]
+                }
+            name: score-poc-service-role
+            tags:
+                Name: score-poc-service-irsa-role
+                business-unit: Product
+                cost-center: score-poc-service
+        type: aws:iam:Role
+    sentryKey:
+        options:
+            provider: ${sentrySentryProvider}
+        properties:
+            name: score-poc-service-default-key
+            organization: ${sentryOrg}
+            project: ${sentryProject.slug}
+        type: sentry:SentryKey
+    sentryProject:
+        options:
+            provider: ${sentrySentryProvider}
+        properties:
+            name: score-pulumi-sentry
+            organization: ${sentryOrg}
+            platform: go
+            slug: score-pulumi-sentry
+            teams:
+                - ${sentryTeam}
+        type: sentry:SentryProject
+    sentrySentryProvider:
+        properties:
+            baseUrl: ${sentryBaseUrl}
+            token: ${sentryToken}
+        type: pulumi:providers:sentry
+outputs:
+    appSgId: ${defaultAppSG.id}
+    ecrRepoUrl: ${defaultEcrRepo.repositoryUrl}
+    irsaRoleArn: ${defaultIrsaRole.arn}
+    irsaRoleName: ${defaultIrsaRole.name}
+    sentryDsn: ${sentryKey.dsnPublic}
+    sentryProjectSlug: ${sentryProject.slug}

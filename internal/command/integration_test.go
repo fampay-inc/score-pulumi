@@ -56,6 +56,16 @@ func TestIntegration(t *testing.T) {
 			inputFile:  "../../testdata/input/cache.yaml",
 			goldenFile: "../../testdata/output/cache.yaml",
 		},
+		{
+			name:       "S3Only",
+			inputFile:  "../../testdata/input/s3.yaml",
+			goldenFile: "../../testdata/output/s3.yaml",
+		},
+		{
+			name:       "SentryOnly",
+			inputFile:  "../../testdata/input/sentry.yaml",
+			goldenFile: "../../testdata/output/sentry.yaml",
+		},
 	}
 
 	for _, tc := range testCases {

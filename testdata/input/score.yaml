@@ -28,8 +28,18 @@ resources:
       nodeType: cache.t3.micro
   msk:
     type: msk
+    params:
+      topics:
+        - name: score-pulumi-test-topic
+          partitions: 1
+          replicationFactor: 1
   sentry:
     type: sentry
     params:
       name: "score-pulumi-sentry"
       platform: "go"
+  assets:
+    type: s3
+    params:
+      bucketPrefix: score-pulumi-test
+      versioning: true

@@ -1,0 +1,17 @@
+# Score specification for testing postgres provisioning
+apiVersion: score.dev/v1b1
+
+metadata:
+  name: score-poc-service
+
+containers:
+  app:
+    image: score-poc-service:latest
+
+resources:
+  assets:
+    type: s3
+    params:
+      bucketPrefix: score-pulumi-test
+      versioning: true
+      blockPublicAccess: true

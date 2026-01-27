@@ -202,7 +202,6 @@ resources:
         type: aws:ecr:Repository
     defaultIrsaRole:
         properties:
-<<<<<<< HEAD
             assumeRolePolicy: |
                 {
                   "Version": "2012-10-17",
@@ -222,20 +221,6 @@ resources:
                     }
                   ]
                 }
-=======
-            assumeRolePolicy:
-                fn::toJSON:
-                    Statement:
-                        - Action: sts:AssumeRoleWithWebIdentity
-                          Condition:
-                            StringEquals:
-                                ${oidcProviderUrl}:aud: sts.amazonaws.com
-                                ${oidcProviderUrl}:sub: system:serviceaccount:${k8sNamespace}:${k8sServiceAccount}
-                          Effect: Allow
-                          Principal:
-                            Federated: ${oidcProviderArn}
-                    Version: "2012-10-17"
->>>>>>> c08ce114781318f3a1b6b61b987065e875da1951
             name: score-poc-service-role
             tags:
                 Name: score-poc-service-irsa-role

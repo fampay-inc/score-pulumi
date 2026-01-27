@@ -1,0 +1,128 @@
+# AWS S3 Provisioner for score-pulumi
+# Generates Pulumi YAML resources for S3 bucket with KMS encryption
+# 
+- uri: template://default-provisioners/aws-s3
+  type: s3
+  description: Provisions an AWS S3 bucket with server-side encryption and IAM access.
+
+  # Pulumi resources to generate
+  resources: |
+    # S3 KMS Key for Server-Side Encryption
+    {{ .ResourcePrefix }}KmsKey:
+      type: aws:kms:Key
+      properties:
+        tags:
+          Name: {{ .ServiceName }}-s3-kms-key
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+          environment: {{ .Environment }}
+
+    # KMS Alias
+    {{ .ResourcePrefix }}KmsAlias:
+      type: aws:kms:Alias
+      properties:
+        name: alias/{{ .ServiceName }}-s3-key
+        targetKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.id{{"}"}}
+
+    # S3 Bucket
+    {{ .ResourcePrefix }}Bucket:
+      type: aws:s3:Bucket
+      properties:
+        bucket: {{ .Params.bucketPrefix | default .ServiceName }}
+        acl: private
+        versioning:
+          enabled: {{ .Params.versioning | default false }}
+        serverSideEncryptionConfiguration:
+          rule:
+            applyServerSideEncryptionByDefault:
+              sseAlgorithm: aws:kms
+              kmsMasterKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
+            bucketKeyEnabled: true
+        tags:
+          Name: {{ .Params.bucketPrefix | default .ServiceName }}
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+          environment: {{ .Environment }}
+
+    # S3 Bucket Versioning
+    {{ .ResourcePrefix }}BucketVersioning:
+      type: aws:s3:BucketVersioning
+      properties:
+        bucket: ${{"{"}}{{ .ResourcePrefix }}Bucket.id{{"}"}}
+        versioningConfiguration:
+          status: {{ if .Params.versioning }}Enabled{{ else }}Suspended{{ end }}
+
+    # S3 Bucket ACL
+    {{ .ResourcePrefix }}BucketAcl:
+      type: aws:s3:BucketAclV2
+      properties:
+        bucket: ${{"{"}}{{ .ResourcePrefix }}Bucket.id{{"}"}}
+        acl: private
+
+    # Block all public access (optional, defaults to true)
+    {{ if ne .Params.blockPublicAccess false }}
+    {{ .ResourcePrefix }}PublicAccessBlock:
+      type: aws:s3:BucketPublicAccessBlock
+      properties:
+        bucket: ${{"{"}}{{ .ResourcePrefix }}Bucket.id{{"}"}}
+        blockPublicAcls: true
+        blockPublicPolicy: true
+        ignorePublicAcls: true
+        restrictPublicBuckets: true
+    {{ end }}
+
+    # IAM Policy for S3 Access
+    {{ .ResourcePrefix }}AccessPolicy:
+      type: aws:iam:Policy
+      properties:
+        description: Allow application pods to access S3 bucket
+        policy:
+          fn::toJSON:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ListBucket
+                Effect: Allow
+                Action:
+                  - s3:ListBucket
+                  - s3:GetBucketLocation
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}Bucket.arn{{"}"}}
+              - Sid: ReadWriteObjects
+                Effect: Allow
+                Action:
+                  - s3:GetObject
+                  - s3:PutObject
+                  - s3:DeleteObject
+                Resource:
+                  - fn::join:
+                    - ""
+                    - - ${{"{"}}{{ .ResourcePrefix }}Bucket.arn{{"}"}}
+                      - "/*"
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                  - kms:GenerateDataKey
+                Resource:
+                  - ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
+        tags:
+          Name: {{ .ServiceName }}-s3-access-policy
+          cost-center: {{ .ServiceName }}
+          business-unit: Product
+          environment: {{ .Environment }}
+
+    # Attach S3 Policy to IRSA Role
+    {{ .ResourcePrefix }}IrsaAttachment:
+      type: aws:iam:RolePolicyAttachment
+      properties:
+        role: {{ .Config.irsaRoleName }}
+        policyArn: ${{"{"}}{{ .ResourcePrefix }}AccessPolicy.arn{{"}"}}
+
+  # Outputs that can be referenced by the workload
+  outputs: |
+    bucketName: ${{"{"}}{{ .ResourcePrefix }}Bucket.bucket{{"}"}}
+    bucketArn: ${{"{"}}{{ .ResourcePrefix }}Bucket.arn{{"}"}}
+
+  expected_outputs:
+    - bucketName
+    - bucketArn

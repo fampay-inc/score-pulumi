@@ -28,9 +28,110 @@ config:
         type: string
     privateSubnetIds:
         type: string
+    sentryBaseUrl:
+        type: string
+    sentryOrg:
+        type: string
+    sentryTeam:
+        type: string
+    sentryToken:
+        type: string
     vpcId:
         type: string
 resources:
+    assetsAccessPolicy:
+        properties:
+            description: Allow application pods to access S3 bucket
+            policy:
+                fn::toJSON:
+                    Statement:
+                        - Action:
+                            - s3:ListBucket
+                            - s3:GetBucketLocation
+                          Effect: Allow
+                          Resource:
+                            - ${assetsBucket.arn}
+                          Sid: ListBucket
+                        - Action:
+                            - s3:GetObject
+                            - s3:PutObject
+                            - s3:DeleteObject
+                          Effect: Allow
+                          Resource:
+                            - fn::join:
+                                - ""
+                                - - ${assetsBucket.arn}
+                                  - /*
+                          Sid: ReadWriteObjects
+                        - Action:
+                            - kms:Decrypt
+                            - kms:GenerateDataKey
+                          Effect: Allow
+                          Resource:
+                            - ${assetsKmsKey.arn}
+                          Sid: DecryptKMSKey
+                    Version: "2012-10-17"
+            tags:
+                Name: score-poc-service-s3-access-policy
+                business-unit: Product
+                cost-center: score-poc-service
+                environment: uat
+        type: aws:iam:Policy
+    assetsBucket:
+        properties:
+            acl: private
+            bucket: score-pulumi-test
+            serverSideEncryptionConfiguration:
+                rule:
+                    applyServerSideEncryptionByDefault:
+                        kmsMasterKeyId: ${assetsKmsKey.arn}
+                        sseAlgorithm: aws:kms
+                    bucketKeyEnabled: true
+            tags:
+                Name: score-pulumi-test
+                business-unit: Product
+                cost-center: score-poc-service
+                environment: uat
+            versioning:
+                enabled: true
+        type: aws:s3:Bucket
+    assetsBucketAcl:
+        properties:
+            acl: private
+            bucket: ${assetsBucket.id}
+        type: aws:s3:BucketAclV2
+    assetsBucketVersioning:
+        properties:
+            bucket: ${assetsBucket.id}
+            versioningConfiguration:
+                status: Enabled
+        type: aws:s3:BucketVersioning
+    assetsIrsaAttachment:
+        properties:
+            policyArn: ${assetsAccessPolicy.arn}
+            role: ${defaultIrsaRole.name}
+        type: aws:iam:RolePolicyAttachment
+    assetsKmsAlias:
+        properties:
+            name: alias/score-poc-service-s3-key
+            targetKeyId: ${assetsKmsKey.id}
+        type: aws:kms:Alias
+    assetsKmsKey:
+        properties:
+            tags:
+                Name: score-poc-service-s3-kms-key
+                business-unit: Product
+                cost-center: score-poc-service
+                environment: uat
+        type: aws:kms:Key
+    assetsPublicAccessBlock:
+        properties:
+            blockPublicAcls: true
+            blockPublicPolicy: true
+            bucket: ${assetsBucket.id}
+            ignorePublicAcls: true
+            restrictPublicBuckets: true
+        type: aws:s3:BucketPublicAccessBlock
     cache:
         properties:
             atRestEncryptionEnabled: true
@@ -544,8 +645,45 @@ resources:
             toPort: 9098
             type: ingress
         type: aws:ec2:SecurityGroupRule
+    mskTopic_score-pulumi-test-topic:
+        options:
+            dependsOn:
+                - ${mskSgIngressRule}
+            provider: ${mskKafkaProvider}
+        properties:
+            config: null
+            name: score-pulumi-test-topic
+            partitions: 1
+            replicationFactor: 1
+        type: kafka:index:Topic
+    sentryKey:
+        options:
+            provider: ${sentrySentryProvider}
+        properties:
+            name: score-poc-service-default-key
+            organization: ${sentryOrg}
+            project: ${sentryProject.slug}
+        type: sentry:SentryKey
+    sentryProject:
+        options:
+            provider: ${sentrySentryProvider}
+        properties:
+            name: score-pulumi-sentry
+            organization: ${sentryOrg}
+            platform: go
+            slug: score-pulumi-sentry
+            teams:
+                - ${sentryTeam}
+        type: sentry:SentryProject
+    sentrySentryProvider:
+        properties:
+            baseUrl: ${sentryBaseUrl}
+            token: ${sentryToken}
+        type: pulumi:providers:sentry
 outputs:
     appSgId: ${defaultAppSG.id}
+    bucketArn: ${assetsBucket.arn}
+    bucketName: ${assetsBucket.bucket}
     cacheHost: ${cache.configurationEndpointAddress}
     dbName: ${db.dbName}
     ecrRepoUrl: ${defaultEcrRepo.repositoryUrl}
@@ -554,3 +692,5 @@ outputs:
     irsaRoleName: ${defaultIrsaRole.name}
     mskSecretArn: ${mskCredsSecret.arn}
     mskUsername: score-poc-service
+    sentryDsn: ${sentryKey.dsnPublic}
+    sentryProjectSlug: ${sentryProject.slug}

@@ -17,6 +17,7 @@
 | [RDS](#rds-provisioner) | `postgres` | AWS | RDS PostgreSQL instance with secrets management |
 | [MSK](#msk-provisioner) | `msk` | AWS | MSK SASL/SCRAM credentials with secrets management |
 | [Sentry](#sentry-provisioner) | `sentry` | AWS | Sentry project with DSN key for error tracking |
+| [S3](#s3-provisioner) | `s3` | AWS | S3 bucket with KMS encryption and IAM access |
 
 ---
 
@@ -174,6 +175,35 @@
 - `sentryToken` - Sentry Auth Token
 
 **Outputs**: `sentryProjectSlug`, `sentryDsn`
+
+---
+
+---
+
+### S3 Provisioner
+
+**File**: [`s3.provisioners.yaml`](internal/command/provisioners/aws/s3.provisioners.yaml)  
+**Type**: `s3`  
+**Purpose**: Provisions an AWS S3 bucket with server-side encryption and IAM access.
+
+| Resource | AWS Type | Purpose |
+|----------|----------|---------|
+| `{{ .ResourcePrefix }}KmsKey` | `aws:kms:Key` | Encryption key for S3 bucket |
+| `{{ .ResourcePrefix }}Bucket` | `aws:s3:Bucket` | Private S3 bucket with encryption |
+| `{{ .ResourcePrefix }}PublicAccessBlock` | `aws:s3:BucketPublicAccessBlock` | Block all public access |
+| `{{ .ResourcePrefix }}AccessPolicy` | `aws:iam:Policy` | IAM policy for bucket access |
+| `{{ .ResourcePrefix }}IrsaAttachment` | `aws:iam:RolePolicyAttachment` | Attach policy to IRSA role |
+
+**Score Parameters (Optional):**
+| Name | Description | Default |
+|------|-------------|---------|
+| `bucketPrefix` | Prefix for the bucket name | `{serviceName}` |
+| `versioning` | Enable bucket versioning | `false` |
+
+**Config Required**:
+- `irsaRoleName` - IRSA role name (from default provisioner)
+
+**Outputs**: `bucketName`, `bucketArn`
 
 ---
 

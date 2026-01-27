@@ -182,3 +182,91 @@ func TestRdsProvisionerProvision(t *testing.T) {
 		}
 	}
 }
+
+func TestSentryProvisionerProvision(t *testing.T) {
+	sentryProv := loadProvisioner(t, "sentry.provisioners.yaml", "sentry")
+
+	ctx := &provisioners.ProvisionContext{
+		ResourceId:     "sentry",
+		ResourceType:   "sentry",
+		ServiceName:    "test-service",
+		Environment:    "uat",
+		Params:         map[string]interface{}{},
+		Config: map[string]string{
+			"sentryBaseUrl": "https://sentry.io",
+			"sentryOrg":     "my-org",
+			"sentryTeam":    "my-team",
+			"sentryToken":   "token123",
+		},
+	}
+
+	output, err := sentryProv.Provision(ctx)
+	if err != nil {
+		t.Fatalf("provision failed: %v", err)
+	}
+
+	// Verify specific resources
+	expectedResources := []string{
+		"sentrySentryProvider",
+		"sentryProject",
+		"sentryKey",
+	}
+
+	for _, name := range expectedResources {
+		if _, ok := output.Resources[name]; !ok {
+			t.Errorf("expected resource '%s' not found", name)
+		}
+	}
+
+	// Verify outputs
+	if output.Outputs["sentryProjectSlug"] == nil {
+		t.Error("expected 'sentryProjectSlug' output")
+	}
+	if output.Outputs["sentryDsn"] == nil {
+		t.Error("expected 'sentryDsn' output")
+	}
+}
+
+func TestS3ProvisionerProvision(t *testing.T) {
+	s3Prov := loadProvisioner(t, "s3.provisioners.yaml", "s3")
+
+	ctx := &provisioners.ProvisionContext{
+		ResourceId:     "assets",
+		ResourceType:   "s3",
+		ServiceName:    "test-service",
+		Environment:    "uat",
+		Params:         map[string]interface{}{},
+		Config: map[string]string{
+			"irsaRoleName": "test-irsa-role",
+		},
+	}
+
+	output, err := s3Prov.Provision(ctx)
+	if err != nil {
+		t.Fatalf("provision failed: %v", err)
+	}
+
+	// Verify specific resources
+	expectedResources := []string{
+		"assetsKmsKey",
+		"assetsKmsAlias",
+		"assetsBucket",
+		"assetsPublicAccessBlock",
+		"assetsAccessPolicy",
+		"assetsIrsaAttachment",
+	}
+
+	for _, name := range expectedResources {
+		if _, ok := output.Resources[name]; !ok {
+			t.Errorf("expected resource '%s' not found", name)
+		}
+	}
+
+	// Verify outputs
+	if output.Outputs["bucketName"] == nil {
+		t.Error("expected 'bucketName' output")
+	}
+	if output.Outputs["bucketArn"] == nil {
+		t.Error("expected 'bucketArn' output")
+	}
+}
