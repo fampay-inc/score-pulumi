@@ -1,0 +1,44 @@
+apiVersion: score.dev/v1b1
+metadata:
+  name: score-rds-demo
+
+containers:
+  app:
+    image: postgres:16
+    variables:
+      DB_HOST: "${resources.main-db.host}"
+
+resources:
+  main-db:
+    type: postgres
+    params:
+      instanceClass: db.t3.medium
+      engineVersion: "16.4"
+      allocatedStorage: 20
+      
+      # Additional Users
+      additionalUsers:
+        - name: "readonly_analyst"
+          access: "readonly"
+        - name: "etl_service"
+          access: "readwrite"
+      
+      # Replication Slots (for CDC or logical replication)
+      replicationSlots:
+        - name: "debezium_slot"
+          plugin: "pgoutput"
+      
+      # Publications (for logical replication)
+      publications:
+        - name: "all_tables_pub"
+          allTables: true
+        - name: "users_pub"
+          tables:
+            - "users"
+            - "profiles"
+      
+      # Read Replicas
+      readReplicas:
+        count: 2
+        instanceClass: "db.t4g.small"
+        storageEncrypted: true

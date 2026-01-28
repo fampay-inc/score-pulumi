@@ -270,3 +270,85 @@ func TestS3ProvisionerProvision(t *testing.T) {
 		t.Error("expected 'bucketArn' output")
 	}
 }
+
+func TestRdsProvisionerWithAddons(t *testing.T) {
+	rdsProv := loadProvisioner(t, "rds.provisioners.yaml", "postgres")
+
+	ctx := &provisioners.ProvisionContext{
+		ResourceId:   "db",
+		ResourceType: "postgres",
+		ServiceName:  "test-service",
+		Environment:  "uat",
+		Params: map[string]interface{}{
+			"additionalUsers": []map[string]interface{}{
+				{
+					"name":   "readonly_user",
+					"access": "readonly",
+				},
+				{
+					"name":   "owlpost",
+					"access": "readwrite",
+				},
+			},
+			"replicationSlots": []map[string]interface{}{
+				{
+					"name": "slot1",
+				},
+			},
+			"publications": []map[string]interface{}{
+				{
+					"name":      "pub1",
+					"allTables": true,
+				},
+			},
+			"readReplicas": map[string]interface{}{
+				"count": 2,
+			},
+		},
+		Config: map[string]string{
+			"irsaRoleName":     "test-irsa-role",
+			"appSgId":          "sg-app",
+			"vpcId":            "vpc-123",
+			"privateSubnetIds": "subnet-1,subnet-2",
+		},
+	}
+
+	output, err := rdsProv.Provision(ctx)
+	if err != nil {
+		t.Fatalf("provision failed: %v", err)
+	}
+
+	expectedResources := []string{
+		// Base resources
+		"dbProvider",
+		"dbAppRole",
+		"dbAppGrantSchema",
+		"dbAppGrantTables",
+
+		// Additional User: readonly_user
+		"dbUser0Secret",
+		"dbUser0Role",
+		"dbUser0GrantSchema",
+		"dbUser0GrantTables",
+
+		// Additional User: owlpost
+		"dbUser1Secret",
+		"dbUser1Role",
+		"dbUser1GrantSchema",
+		"dbUser1GrantTables",
+
+		// Replication
+		"dbSlot0",
+		"dbPublication0",
+
+		// Replicas
+		"dbReplica0",
+		"dbReplica1",
+	}
+
+	for _, name := range expectedResources {
+		if _, ok := output.Resources[name]; !ok {
+			t.Errorf("expected resource '%s' not found", name)
+		}
+	}
+}

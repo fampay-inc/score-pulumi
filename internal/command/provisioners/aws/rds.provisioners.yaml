@@ -242,6 +242,231 @@
         role: {{ .Config.irsaRoleName }}
         policyArn: ${{"{"}}{{ .ResourcePrefix }}AppCredsAccessPolicy.arn{{"}"}}
 
+    # Postgres Provider to manage users and grants
+    {{ .ResourcePrefix }}Provider:
+      type: pulumi:providers:postgresql
+      properties:
+        host: ${{"{"}}{{ .ResourcePrefix }}.address{{"}"}}
+        username: "{{ .Params.username | default "famapp" }}"
+        password: ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
+        superuser: false
+        sslmode: require
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}{{"}"}}
+
+    # App User Role
+    {{ .ResourcePrefix }}AppRole:
+      type: postgresql:Role
+      properties:
+        name: {{ .ServiceName }}_app
+        login: true
+        password: ${{"{"}}{{ .ResourcePrefix }}AppPassword.result{{"}"}}
+        roles: []
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
+
+    # App User Grants
+    {{ .ResourcePrefix }}AppGrantSchema:
+      type: postgresql:Grant
+      properties:
+        database: {{ .ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ .ResourcePrefix }}AppRole.name{{"}"}}
+        schema: public
+        objectType: schema
+        privileges:
+          - USAGE
+          - CREATE
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
+
+    {{ .ResourcePrefix }}AppGrantTables:
+      type: postgresql:Grant
+      properties:
+        database: {{ .ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ .ResourcePrefix }}AppRole.name{{"}"}}
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+          - INSERT
+          - UPDATE
+          - DELETE
+          - TRUNCATE
+          - REFERENCES
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
+
+    # Additional Users
+    {{ range $i, $user := .Params.additionalUsers }}
+    # User Password: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}Password:
+      type: random:RandomPassword
+      properties:
+        length: 16
+        special: false
+
+    # User Secret: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}Secret:
+      type: aws:secretsmanager:Secret
+      properties:
+        name: rds/{{ $.Environment }}/{{ $.ServiceName }}_{{ $user.name }}@{{ $.ServiceName }}
+        kmsKeyId: ${{"{"}}{{ $.ResourcePrefix }}KmsKey.arn{{"}"}}
+        description: {{ $.ServiceName }} {{ $user.name }} DB creds
+        tags:
+          Name: {{ $.ServiceName }}-{{ $user.name }}-db-secret
+          cost-center: {{ $.ServiceName }}
+          business-unit: Product
+
+    # User Secret Version: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}SecretVersion:
+      type: aws:secretsmanager:SecretVersion
+      properties:
+        secretId: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Secret.id{{"}"}}
+        secretString:
+          fn::toJSON:
+            username: {{ $.ServiceName }}_{{ $user.name }}
+            password: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Password.result{{"}"}}
+
+    # User Access Policy: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}AccessPolicy:
+      type: aws:iam:Policy
+      properties:
+        description: Allow access to {{ $user.name }} db creds
+        policy:
+          fn::toJSON:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: ReadSpecificSecrets
+                Effect: Allow
+                Action:
+                  - secretsmanager:GetSecretValue
+                Resource:
+                  - ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Secret.arn{{"}"}}
+              - Sid: DecryptKMSKey
+                Effect: Allow
+                Action:
+                  - kms:Decrypt
+                Resource:
+                  - ${{"{"}}{{ $.ResourcePrefix }}KmsKey.arn{{"}"}}
+        tags:
+          Name: {{ $.ServiceName }}-{{ $user.name }}-db-creds-access
+          cost-center: {{ $.ServiceName }}
+          business-unit: Product
+
+    # Role: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}Role:
+      type: postgresql:Role
+      properties:
+        name: {{ $.ServiceName }}_{{ $user.name }}
+        login: true
+        password: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Password.result{{"}"}}
+        roles: []
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    # Grants: {{ $user.name }}
+    {{ $.ResourcePrefix }}User{{ $i }}GrantSchema:
+      type: postgresql:Grant
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        schema: public
+        objectType: schema
+        privileges:
+          - USAGE
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    {{ if eq ($user.access | default "readonly") "readwrite" }}
+    {{ $.ResourcePrefix }}User{{ $i }}GrantTables:
+      type: postgresql:Grant
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+          - INSERT
+          - UPDATE
+          - DELETE
+          - TRUNCATE
+          - REFERENCES
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+    {{ else }}
+    {{ $.ResourcePrefix }}User{{ $i }}GrantTables:
+      type: postgresql:Grant
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+    {{ end }}
+    {{ end }}
+
+    # Replication Slots
+    {{ range $i, $slot := .Params.replicationSlots }}
+    {{ $.ResourcePrefix }}Slot{{ $i }}:
+      type: postgresql:ReplicationSlot
+      properties:
+        name: {{ $slot.name }}
+        plugin: {{ $slot.plugin | default "pgoutput" }}
+        database: {{ $.ServiceName | replace "-" "_" }}
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+    {{ end }}
+
+    # Publications
+    {{ range $i, $pub := .Params.publications }}
+    {{ $.ResourcePrefix }}Publication{{ $i }}:
+      type: postgresql:Publication
+      properties:
+        name: {{ $pub.name }}
+        database: {{ $.ServiceName | replace "-" "_" }}
+        allTables: {{ $pub.allTables | default false }}
+        {{ if $pub.tables }}
+        tables:
+          {{ range $pub.tables }}
+          - {{ . }}
+          {{ end }}
+        {{ end }}
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+    {{ end }}
+
+    # Read Replicas
+    {{ if .Params.readReplicas }}
+    {{ range $i, $e := until (int .Params.readReplicas.count) }}
+    {{ $.ResourcePrefix }}Replica{{ $i }}:
+      type: aws:rds:Instance
+      properties:
+        replicateSourceDb: ${{"{"}}{{ $.ResourcePrefix }}.identifier{{"}"}}
+        instanceClass: {{ $.Params.readReplicas.instanceClass | default "db.t4g.medium" }}
+        identifier: {{ $.ServiceName }}-replica-{{ $i }}
+        skipFinalSnapshot: true
+        vpcSecurityGroupIds:
+          - ${{"{"}}{{ $.ResourcePrefix }}SG.id{{"}"}}
+        deletionProtection: false
+        tags:
+          Name: {{ $.ServiceName }}-replica-{{ $i }}
+          cost-center: {{ $.ServiceName }}
+          business-unit: Product
+        storageEncrypted: {{ $.Params.readReplicas.storageEncrypted | default true }}
+        kmsKeyId: ${{"{"}}{{ $.ResourcePrefix }}KmsKey.arn{{"}"}}
+        allocatedStorage: {{ $.Params.allocatedStorage | default 30 }}
+        backupRetentionPeriod: 0 # Replicas don't need backups usually
+        multiAz: false
+        applyImmediately: true
+        storageType: "{{ $.Params.storageType | default "gp3" }}"
+    {{ end }}
+    {{ end }}
+
   # Outputs that can be referenced by the workload
   outputs: |
     host: ${{"{"}}{{ .ResourcePrefix }}.address{{"}"}}
