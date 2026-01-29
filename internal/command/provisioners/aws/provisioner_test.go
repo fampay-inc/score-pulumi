@@ -159,6 +159,7 @@ func TestRdsProvisionerProvision(t *testing.T) {
 			"irsaRoleName": "test-irsa-role",
 			"appSgId":      "sg-app",
 			"vpcId":        "vpc-123",
+			"bastionSg": 	"sg-bastion",
 			"privateSubnetIds": "subnet-1,subnet-2",
 		},
 	}
@@ -309,6 +310,7 @@ func TestRdsProvisionerWithAddons(t *testing.T) {
 			"irsaRoleName":     "test-irsa-role",
 			"appSgId":          "sg-app",
 			"vpcId":            "vpc-123",
+			"bastionSg":        "sg-bastion",
 			"privateSubnetIds": "subnet-1,subnet-2",
 		},
 	}

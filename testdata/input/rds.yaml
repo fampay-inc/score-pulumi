@@ -19,6 +19,6 @@ resources:
   db:
     type: postgres
     params:
-      instanceClass: db.t4g.medium
-      engineVersion: 16.4
-      allocatedStorage: 30
+      instanceClass: db.t3.micro
+      engineVersion: "16"
+      allocatedStorage: 50

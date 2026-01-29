@@ -12,6 +12,8 @@
       type: string
     - name: privateSubnetIds
       type: string
+    - name: bastionSg
+      type: string
 
   # Pulumi resources to generate
   resources: |
@@ -29,6 +31,7 @@
         name: rds/{{ .Environment }}/famapp@{{ .ServiceName }}
         kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ .ServiceName }} Root DB creds
+        recoveryWindowInDays: 0
         tags:
           Name: {{ .ServiceName }}-root-db-secret
           cost-center: {{ .ServiceName }}
@@ -98,6 +101,12 @@
             securityGroups:
               - {{ .Config.appSgId }}
             description: service-access
+          - fromPort: 5432
+            toPort: 5432
+            protocol: tcp
+            securityGroups:
+              - ${bastionSg}
+            description: bastion-access
         egress: []
         tags:
           Name: {{ .ServiceName }}-rds-sg
@@ -187,6 +196,7 @@
         name: rds/{{ .Environment }}/{{ .ServiceName }}_app@{{ .ServiceName }}
         kmsKeyId: ${{"{"}}{{ .ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ .ServiceName }} App DB creds
+        recoveryWindowInDays: 0
         tags:
           Name: {{ .ServiceName }}-app-db-secret
           cost-center: {{ .ServiceName }}
@@ -313,6 +323,7 @@
         name: rds/{{ $.Environment }}/{{ $.ServiceName }}_{{ $user.name }}@{{ $.ServiceName }}
         kmsKeyId: ${{"{"}}{{ $.ResourcePrefix }}KmsKey.arn{{"}"}}
         description: {{ $.ServiceName }} {{ $user.name }} DB creds
+        recoveryWindowInDays: 0
         tags:
           Name: {{ $.ServiceName }}-{{ $user.name }}-db-secret
           cost-center: {{ $.ServiceName }}

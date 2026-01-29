@@ -14,6 +14,8 @@ variables:
 config:
     albSg:
         type: string
+    bastionSg:
+        type: string
     k8sNamespace:
         type: string
     k8sServiceAccount:
@@ -335,6 +337,7 @@ resources:
             description: score-poc-service App DB creds
             kmsKeyId: ${dbKmsKey.arn}
             name: rds/uat/score-poc-service_app@score-poc-service
+            recoveryWindowInDays: 0
             tags:
                 Name: score-poc-service-app-db-secret
                 business-unit: Product
@@ -348,11 +351,48 @@ resources:
                     password: ${dbAppPassword.result}
                     username: score-poc-service_app
         type: aws:secretsmanager:SecretVersion
+    dbAppGrantSchema:
+        options:
+            provider: ${dbProvider}
+        properties:
+            database: score_poc_service
+            objectType: schema
+            privileges:
+                - USAGE
+                - CREATE
+            role: ${dbAppRole.name}
+            schema: public
+        type: postgresql:Grant
+    dbAppGrantTables:
+        options:
+            provider: ${dbProvider}
+        properties:
+            database: score_poc_service
+            objectType: table
+            privileges:
+                - SELECT
+                - INSERT
+                - UPDATE
+                - DELETE
+                - TRUNCATE
+                - REFERENCES
+            role: ${dbAppRole.name}
+            schema: public
+        type: postgresql:Grant
     dbAppPassword:
         properties:
             length: 16
             special: false
         type: random:RandomPassword
+    dbAppRole:
+        options:
+            provider: ${dbProvider}
+        properties:
+            login: true
+            name: score-poc-service_app
+            password: ${dbAppPassword.result}
+            roles: []
+        type: postgresql:Role
     dbKmsAlias:
         properties:
             name: alias/score-poc-service-rds-key
@@ -385,6 +425,17 @@ resources:
                 business-unit: Product
                 cost-center: score-poc-service
         type: aws:rds:ParameterGroup
+    dbProvider:
+        options:
+            dependsOn:
+                - ${db}
+        properties:
+            host: ${db.address}
+            password: ${dbRootPassword.result}
+            sslmode: require
+            superuser: false
+            username: famapp
+        type: pulumi:providers:postgresql
     dbRootCredsAccessPolicy:
         properties:
             description: Allow application pods to access root db creds from secrets manager
@@ -419,6 +470,7 @@ resources:
             description: score-poc-service Root DB creds
             kmsKeyId: ${dbKmsKey.arn}
             name: rds/uat/famapp@score-poc-service
+            recoveryWindowInDays: 0
             tags:
                 Name: score-poc-service-root-db-secret
                 business-unit: Product
@@ -447,6 +499,12 @@ resources:
                   protocol: tcp
                   securityGroups:
                     - ${defaultAppSG.id}
+                  toPort: 5432
+                - description: bastion-access
+                  fromPort: 5432
+                  protocol: tcp
+                  securityGroups:
+                    - ${bastionSg}
                   toPort: 5432
             name: score-poc-service-rds-sg
             tags:
