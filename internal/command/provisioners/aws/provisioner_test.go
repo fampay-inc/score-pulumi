@@ -44,6 +44,7 @@ func TestMskProvisionerProvision(t *testing.T) {
 			"appSgId":      "sg-app",
 			"mskClusterArn": "arn:aws:kafka:us-east-1:123:cluster/test/xyz",
 			"mskSgId":       "sg-msk",
+			"bastionSg": 	"sg-bastion",
 		},
 	}
 
@@ -96,6 +97,7 @@ func TestMskProvisionerCustomUsername(t *testing.T) {
 			"appSgId":      "sg-app",
 			"mskClusterArn": "arn:aws:kafka:123",
 			"mskSgId":       "sg-msk",
+			"bastionSg": 	"sg-bastion",
 		},
 	}
 

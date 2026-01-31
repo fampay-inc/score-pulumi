@@ -14,6 +14,8 @@ variables:
 config:
     albSg:
         type: string
+    bastionSg:
+        type: string
     k8sNamespace:
         type: string
     k8sServiceAccount:
@@ -90,6 +92,16 @@ resources:
                 business-unit: Product
                 cost-center: score-poc-service
         type: aws:iam:Role
+    mskBastionIngress:
+        properties:
+            create: aws ec2 authorize-security-group-ingress --group-id ${mskSgId} --protocol tcp --port 9092-9098 --source-group ${bastionSg} --region ap-south-1
+        type: command:local:Command
+    mskBastionIngressRevoke:
+        options:
+            dependsOn: null
+        properties:
+            create: aws ec2 revoke-security-group-ingress --group-id ${mskSgId} --protocol tcp --port 9092-9098 --source-group ${bastionSg} --region ap-south-1
+        type: command:local:Command
     mskCredsAccessPolicy:
         properties:
             description: Allow EKS pods to access score-poc-service MSK creds from secrets manager
@@ -149,6 +161,7 @@ resources:
         options:
             dependsOn:
                 - ${mskScramAssociationWait}
+                - ${mskBastionIngress}
         properties:
             bootstrapServers:
                 fn::split:

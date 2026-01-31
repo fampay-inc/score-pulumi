@@ -23,6 +23,12 @@ clean:
 	rm -rf .score-pulumi
 	rm -f Pulumi.*
 
+build:
+	make clean
+	go build -o score-pulumi ./cmd
+	go test ./...
+	./score-pulumi init --no-sample
+
 run:
 	make clean
 	go build -o score-pulumi ./cmd

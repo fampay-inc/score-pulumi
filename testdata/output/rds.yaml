@@ -107,6 +107,37 @@ resources:
                     password: ${dbAppPassword.result}
                     username: score-poc-service_app
         type: aws:secretsmanager:SecretVersion
+    dbAppDefaultPrivsSequences:
+        options:
+            provider: ${dbProvider}
+        properties:
+            database: score_poc_service
+            objectType: sequence
+            owner: famapp
+            privileges:
+                - USAGE
+                - SELECT
+                - UPDATE
+            role: ${dbAppRole.name}
+            schema: public
+        type: postgresql:DefaultPrivileges
+    dbAppDefaultPrivsTables:
+        options:
+            provider: ${dbProvider}
+        properties:
+            database: score_poc_service
+            objectType: table
+            owner: famapp
+            privileges:
+                - SELECT
+                - INSERT
+                - UPDATE
+                - DELETE
+                - TRUNCATE
+                - REFERENCES
+            role: ${dbAppRole.name}
+            schema: public
+        type: postgresql:DefaultPrivileges
     dbAppGrantSchema:
         options:
             provider: ${dbProvider}
@@ -149,6 +180,30 @@ resources:
             password: ${dbAppPassword.result}
             roles: []
         type: postgresql:Role
+    dbBastionIngress:
+        options:
+            dependsOn:
+                - ${dbSG}
+        properties:
+            create: aws ec2 authorize-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+            delete: aws ec2 revoke-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+            triggers:
+                - ${dbRootPassword.result}
+                - ${dbAppPassword.result}
+            update: aws ec2 authorize-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+        type: command:local:Command
+    dbBastionIngressRevoke:
+        options:
+            dependsOn:
+                - ${dbAppDefaultPrivsTables}
+        properties:
+            create: aws ec2 revoke-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+            delete: aws ec2 authorize-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+            triggers:
+                - ${dbRootPassword.result}
+                - ${dbAppPassword.result}
+            update: aws ec2 revoke-security-group-ingress --group-id ${dbSG.id} --protocol tcp --port 5432 --source-group ${bastionSg} --region ap-south-1 || true
+        type: command:local:Command
     dbKmsAlias:
         properties:
             name: alias/score-poc-service-rds-key
@@ -174,6 +229,9 @@ resources:
                   value: "-1"
                 - name: log_statement
                   value: ddl
+                - applyMethod: pending-reboot
+                  name: rds.logical_replication
+                  value: "1"
                 - name: statement_timeout
                   value: "60000"
             tags:
@@ -185,6 +243,7 @@ resources:
         options:
             dependsOn:
                 - ${db}
+                - ${dbBastionIngress}
         properties:
             host: ${db.address}
             password: ${dbRootPassword.result}
@@ -255,12 +314,6 @@ resources:
                   protocol: tcp
                   securityGroups:
                     - ${defaultAppSG.id}
-                  toPort: 5432
-                - description: bastion-access
-                  fromPort: 5432
-                  protocol: tcp
-                  securityGroups:
-                    - ${bastionSg}
                   toPort: 5432
             name: score-poc-service-rds-sg
             tags:

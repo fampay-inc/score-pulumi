@@ -11,6 +11,8 @@
       type: string
     - name: mskSgId
       type: string
+    - name: bastionSg
+      type: string
 
   # Pulumi resources to generate
   resources: |
@@ -113,6 +115,7 @@
 
     # Kafka Provider
     # Depends on ScramSecretAssociation to ensure auth is ready
+    # Also depends on BastionIngress to ensure network reachability from runner
     {{ .ResourcePrefix }}KafkaProvider:
       type: pulumi:providers:kafka
       properties:
@@ -131,6 +134,7 @@
       options:
         dependsOn:
           - ${{"{"}}{{ .ResourcePrefix }}ScramAssociationWait{{"}"}}
+          - ${{"{"}}{{ .ResourcePrefix }}BastionIngress{{"}"}}
 
     # Wait for MSK SCRAM credential propagation
     # MSK takes 30-60+ seconds to propagate SASL/SCRAM credentials after association
@@ -141,6 +145,12 @@
       options:
         dependsOn:
           - ${{"{"}}{{ .ResourcePrefix }}ScramAssociation{{"}"}}
+
+    # Add ingress rule to MSK SG to allow bastion access for topic creation
+    {{ .ResourcePrefix }}BastionIngress:
+      type: command:local:Command
+      properties:
+        create: aws ec2 authorize-security-group-ingress --group-id ${mskSgId} --protocol tcp --port 9092-9098 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }}
 
     # Topics
     {{ range .Params.topics }}
@@ -156,6 +166,17 @@
         dependsOn:
           - ${{"{"}}{{ $.ResourcePrefix }}SgIngressRule{{"}"}}
     {{ end }}
+    
+    # Remove ingress rule from MSK SG after topic creation
+    {{ .ResourcePrefix }}BastionIngressRevoke:
+      type: command:local:Command
+      properties:
+        create: aws ec2 revoke-security-group-ingress --group-id ${mskSgId} --protocol tcp --port 9092-9098 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }}
+      options:
+        dependsOn:
+          {{ range .Params.topics }}
+          - ${{"{"}}{{ $.ResourcePrefix }}Topic_{{ .name }}{{"}"}}
+          {{ end }}
 
     # Add ingress rule to MSK SG to whitelist app SG on Kafka ports
     {{ .ResourcePrefix }}SgIngressRule:

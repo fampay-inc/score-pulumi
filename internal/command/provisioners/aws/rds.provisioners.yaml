@@ -101,12 +101,6 @@
             securityGroups:
               - {{ .Config.appSgId }}
             description: service-access
-          - fromPort: 5432
-            toPort: 5432
-            protocol: tcp
-            securityGroups:
-              - ${bastionSg}
-            description: bastion-access
         egress: []
         tags:
           Name: {{ .ServiceName }}-rds-sg
@@ -143,12 +137,36 @@
             value: "-1"
           - name: log_statement
             value: ddl
+          - name: rds.logical_replication
+            value: "1"
+            applyMethod: pending-reboot
           - name: statement_timeout
             value: "60000"
         tags:
           Name: {{ .ServiceName }}-pg-{{ regexReplaceAll "[.].*" (.Params.engineVersion | default "16.4" | toString) "" }}
           cost-center: {{ .ServiceName }}
           business-unit: Product
+
+    # Add ingress rule to RDS SG to allow bastion access
+    # This runs on create, update (when triggers change), and has a delete for cleanup
+    {{ .ResourcePrefix }}BastionIngress:
+      type: command:local:Command
+      properties:
+        create: aws ec2 authorize-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        update: aws ec2 authorize-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        delete: aws ec2 revoke-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        triggers:
+          - ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
+          - ${{"{"}}{{ .ResourcePrefix }}AppPassword.result{{"}"}}
+          {{ if .Params.additionalUsers }}
+          {{ range $i, $user := .Params.additionalUsers }}
+          - ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Password.result{{"}"}}
+          {{ end }}
+          {{ end }}
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}SG{{"}"}}
+
 
     # RDS Instance
     {{ .ResourcePrefix }}:
@@ -264,6 +282,7 @@
       options:
         dependsOn:
           - ${{"{"}}{{ .ResourcePrefix }}{{"}"}}
+          - ${{"{"}}{{ .ResourcePrefix }}BastionIngress{{"}"}}
 
     # App User Role
     {{ .ResourcePrefix }}AppRole:
@@ -304,6 +323,41 @@
           - DELETE
           - TRUNCATE
           - REFERENCES
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
+
+    # Default Privileges for App User - grants on future tables created by root
+    {{ .ResourcePrefix }}AppDefaultPrivsTables:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ .ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ .ResourcePrefix }}AppRole.name{{"}"}}
+        owner: "{{ .Params.username | default "famapp" }}"
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+          - INSERT
+          - UPDATE
+          - DELETE
+          - TRUNCATE
+          - REFERENCES
+      options:
+        provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
+
+    # Default Privileges for App User - grants on future sequences created by root
+    {{ .ResourcePrefix }}AppDefaultPrivsSequences:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ .ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ .ResourcePrefix }}AppRole.name{{"}"}}
+        owner: "{{ .Params.username | default "famapp" }}"
+        schema: public
+        objectType: sequence
+        privileges:
+          - USAGE
+          - SELECT
+          - UPDATE
       options:
         provider: ${{"{"}}{{ .ResourcePrefix }}Provider{{"}"}}
 
@@ -406,6 +460,40 @@
           - REFERENCES
       options:
         provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    # Default Privileges for {{ $user.name }} - readwrite grants on future tables
+    {{ $.ResourcePrefix }}User{{ $i }}DefaultPrivsTables:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        owner: "{{ $.Params.username | default "famapp" }}"
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+          - INSERT
+          - UPDATE
+          - DELETE
+          - TRUNCATE
+          - REFERENCES
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    {{ $.ResourcePrefix }}User{{ $i }}DefaultPrivsSequences:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        owner: "{{ $.Params.username | default "famapp" }}"
+        schema: public
+        objectType: sequence
+        privileges:
+          - USAGE
+          - SELECT
+          - UPDATE
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
     {{ else }}
     {{ $.ResourcePrefix }}User{{ $i }}GrantTables:
       type: postgresql:Grant
@@ -418,8 +506,63 @@
           - SELECT
       options:
         provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    # Default Privileges for {{ $user.name }} - readonly grants on future tables
+    {{ $.ResourcePrefix }}User{{ $i }}DefaultPrivsTables:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        owner: "{{ $.Params.username | default "famapp" }}"
+        schema: public
+        objectType: table
+        privileges:
+          - SELECT
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
+
+    {{ $.ResourcePrefix }}User{{ $i }}DefaultPrivsSequences:
+      type: postgresql:DefaultPrivileges
+      properties:
+        database: {{ $.ServiceName | replace "-" "_" }}
+        role: ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Role.name{{"}"}}
+        owner: "{{ $.Params.username | default "famapp" }}"
+        schema: public
+        objectType: sequence
+        privileges:
+          - SELECT
+      options:
+        provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
     {{ end }}
     {{ end }}
+
+    # Revoke ingress rule from RDS SG after provisioning
+    # IMPORTANT: During destroy, Pulumi deletes resources in reverse dependency order.
+    # This resource depends on PostgreSQL grants, so it's deleted FIRST during destroy.
+    # The delete command RE-ADDS the ingress, allowing PostgreSQL resources to be deleted.
+    # Then BastionIngress is deleted LAST, revoking the ingress.
+    {{ .ResourcePrefix }}BastionIngressRevoke:
+      type: command:local:Command
+      properties:
+        create: aws ec2 revoke-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        update: aws ec2 revoke-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        delete: aws ec2 authorize-security-group-ingress --group-id ${{"{"}}{{ .ResourcePrefix }}SG.id{{"}"}} --protocol tcp --port 5432 --source-group ${bastionSg} --region {{ .Config.aws.region | default "ap-south-1" }} || true
+        triggers:
+          - ${{"{"}}{{ .ResourcePrefix }}RootPassword.result{{"}"}}
+          - ${{"{"}}{{ .ResourcePrefix }}AppPassword.result{{"}"}}
+          {{ if .Params.additionalUsers }}
+          {{ range $i, $user := .Params.additionalUsers }}
+          - ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}Password.result{{"}"}}
+          {{ end }}
+          {{ end }}
+      options:
+        dependsOn:
+          - ${{"{"}}{{ .ResourcePrefix }}AppDefaultPrivsTables{{"}"}}
+          {{ if .Params.additionalUsers }}
+          {{ range $i, $user := .Params.additionalUsers }}
+          - ${{"{"}}{{ $.ResourcePrefix }}User{{ $i }}DefaultPrivsTables{{"}"}}
+          {{ end }}
+          {{ end }}
 
     # Replication Slots
     {{ range $i, $slot := .Params.replicationSlots }}
@@ -440,12 +583,15 @@
       properties:
         name: {{ $pub.name }}
         database: {{ $.ServiceName | replace "-" "_" }}
-        allTables: {{ $pub.allTables | default false }}
-        {{ if $pub.tables }}
+        {{ if $pub.allTables }}
+        allTables: true
+        {{ else if $pub.tables }}
         tables:
           {{ range $pub.tables }}
           - {{ . }}
           {{ end }}
+        {{ else }}
+        allTables: false
         {{ end }}
       options:
         provider: ${{"{"}}{{ $.ResourcePrefix }}Provider{{"}"}}
@@ -471,6 +617,7 @@
         storageEncrypted: {{ $.Params.readReplicas.storageEncrypted | default true }}
         kmsKeyId: ${{"{"}}{{ $.ResourcePrefix }}KmsKey.arn{{"}"}}
         allocatedStorage: {{ $.Params.allocatedStorage | default 30 }}
+        maxAllocatedStorage: {{ if $.Params.allocatedStorage }}{{ mul $.Params.allocatedStorage 2 }}{{ else }}100{{ end }}
         backupRetentionPeriod: 0 # Replicas don't need backups usually
         multiAz: false
         applyImmediately: true
